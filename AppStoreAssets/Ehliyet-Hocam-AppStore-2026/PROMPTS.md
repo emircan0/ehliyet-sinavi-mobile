@@ -19,7 +19,7 @@ personal names, email addresses or watermarks.
    - Real screen: Exam center
    - Visual emphasis: oversized 2026, trust shield and document
 
-3. **2026 MEB Müfredatına Uygun**
+3. **2026 Güncel Sınav Formatına Uygun**
    - Subtitle: “Gerçek sınav düzeninde 50 soruluk denemeler”
    - Real screen: 50-question exam
    - Visual emphasis: 2026 calendar, trust shield and document

@@ -17,6 +17,7 @@ export type AnalyticsEventName =
     | 'app_backgrounded'
     | 'onboarding_started'
     | 'onboarding_completed'
+    | 'onboarding_survey_answered'
     | 'screen_viewed'
     | 'quiz_started'
     | 'quiz_completed'
@@ -30,7 +31,22 @@ export type AnalyticsEventName =
     | 'purchase_started'
     | 'purchase_completed'
     | 'notification_clicked'
-    | 'daily_goal_changed';
+    | 'daily_goal_changed'
+    | 'ad_request'
+    | 'ad_load_success'
+    | 'ad_load_failed'
+    | 'ad_show_attempt'
+    | 'ad_show_success'
+    | 'ad_show_failed'
+    | 'ad_show_prevented'
+    | 'ad_dismissed'
+    | 'ad_reward_earned'
+    | 'result_shared'
+    | 'daily_challenge_viewed'
+    | 'daily_challenge_started'
+    | 'daily_challenge_completed'
+    | 'daily_challenge_reward_claimed'
+    | 'daily_challenge_abandoned';
 
 interface AnalyticsEventData {
     eventName: AnalyticsEventName;

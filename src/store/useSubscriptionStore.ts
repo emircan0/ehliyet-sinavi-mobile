@@ -41,7 +41,7 @@ export const useSubscriptionStore = create<SubscriptionState>()(
     persist(
         (set, get) => ({
             isPremium: false,
-            credits: 11,
+            credits: 3,
             premiumExpiryDate: null,
             subscriptionStatus: FREE_SUBSCRIPTION_STATUS,
             isCheckingSubscription: false,

@@ -78,7 +78,7 @@ export function LeaderboardWidget() {
                         <View className="w-8 h-8 bg-amber-100 dark:bg-amber-900/30 rounded-full items-center justify-center mr-3">
                             <Trophy size={16} color="#d97706" />
                         </View>
-                        <Text className="text-slate-900 dark:text-white font-black text-[16px]">Liderlik Tablosu</Text>
+                        <Text className="text-slate-800 dark:text-white font-bold text-[15px]">Liderlik Tablosu</Text>
                     </View>
                     <ChevronRight size={20} color={isDarkMode ? "#cbd5e1" : "#94a3b8"} />
                 </View>
@@ -92,11 +92,11 @@ export function LeaderboardWidget() {
                             <View key={entry.user_id} className={`flex-row items-center justify-between ${index !== podium.length - 1 ? 'border-b border-slate-200 dark:border-slate-700 pb-2 mb-2' : ''}`}>
                                 <View className="flex-row items-center flex-1 pr-2">
                                     <Medal size={16} color={getMedalColor(index)} className="mr-2" />
-                                    <Text className={`font-bold text-[13px] ${entry.user_id === user?.id ? 'text-blue-600 dark:text-blue-400' : 'text-slate-700 dark:text-slate-300'}`} numberOfLines={1}>
+                                    <Text className={`font-semibold text-[13px] ${entry.user_id === user?.id ? 'text-blue-600 dark:text-blue-400' : 'text-slate-700 dark:text-slate-300'}`} numberOfLines={1}>
                                         {firstName}
                                     </Text>
                                 </View>
-                                <Text className="text-slate-900 dark:text-white font-black text-[14px]">%{(entry.average_score || 0).toString().replace('.0', '')}</Text>
+                                <Text className="text-slate-800 dark:text-white font-bold text-[13.5px]">%{(entry.average_score || 0).toString().replace('.0', '')}</Text>
                             </View>
                         );
                     })}
@@ -110,7 +110,7 @@ export function LeaderboardWidget() {
                         </Text>
                     </View>
                     <View className="flex-1 pr-2">
-                        <Text className="text-slate-900 dark:text-white font-bold text-[13px] mb-0.5">Sizin Sıranız</Text>
+                        <Text className="text-slate-800 dark:text-white font-semibold text-[13px] mb-0.5">Sizin Sıranız</Text>
                         <Text className="text-blue-600 dark:text-blue-400 text-[11px] font-medium leading-4">{getMotivationText()}</Text>
                     </View>
                 </View>

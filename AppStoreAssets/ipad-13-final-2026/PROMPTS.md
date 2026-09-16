@@ -19,7 +19,7 @@ yeniden oluşturuldu; iPhone görselleri gerilmedi veya kırpılarak büyütülm
    2026 Güncel Sorular ve Animasyonlu Sınavlar
 2. **2026 Güncel Soru Havuzu**  
    Güncel sorularla güvenle hazırlan
-3. **2026 MEB Müfredatına Tam Uyum**  
+3. **2026 Güncel Müfredata Tam Uyum**  
    En güncel içeriklerle sınava hazırlan
 4. **Gerçek Sınav Deneyimini Yaşa**  
    45 dakika • 50 soru • Sınav düzenine tam uyum

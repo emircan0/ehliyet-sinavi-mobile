@@ -2,7 +2,7 @@
   "expo": {
     "name": "Ehliyet Hocam",
     "slug": "ehliyet-hocam",
-    "version": "1.2.9",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.ehliyet.ai.sinav",
       "usesAppleSignIn": true,
-      "buildNumber": "20",
+      "buildNumber": "22",
       "infoPlist": {
         "CFBundleDisplayName": "Ehliyet Hocam",
         "NSCameraUsageDescription": "Uygulama, profil fotoğrafınızı güncellemek için kameraya erişim gerektirir.",
@@ -29,7 +29,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.ehliyet.ai.sinav",
-      "versionCode": 20,
+      "versionCode": 23,
       "edgeToEdgeEnabled": true
     },
     "web": {

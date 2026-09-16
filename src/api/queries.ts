@@ -801,3 +801,101 @@ export const fetchFavoriteQuestions = async (userId: string) => {
         return handleApiError('fetchFavoriteQuestions', error, []);
     }
 };
+
+/**
+ * 7. GÜNLÜK MEYDAN OKUMA (5 Soru • ~2 Dakika)
+ * 1 geçmiş hata sorusu (varsa) + 4 taze dengeli soru (2 Trafik, 1 İlk Yardım, 1 Motor).
+ * Eğer geçmiş hata yoksa 5 dengeli soru (2 Trafik, 1 İlk Yardım, 1 Motor, 1 Adap).
+ */
+export const fetchDailyChallengeQuestions = async (userId?: string) => {
+    try {
+        const questions: any[] = [];
+        const addedIds = new Set<string>();
+
+        // 1. Geçmiş hata sorusu var mı? (Varsa 1 adet al)
+        if (userId) {
+            try {
+                const { data: wrongAnswers } = await supabase
+                    .from('user_answers')
+                    .select('question_id')
+                    .eq('user_id', userId)
+                    .eq('is_correct', false)
+                    .limit(10);
+
+                if (wrongAnswers && wrongAnswers.length > 0) {
+                    const randomWrongId = wrongAnswers[Math.floor(Math.random() * wrongAnswers.length)].question_id;
+                    const { data: wrongQ } = await supabase
+                        .from('questions')
+                        .select('*')
+                        .eq('id', randomWrongId)
+                        .eq('is_active', true)
+                        .maybeSingle();
+
+                    if (wrongQ) {
+                        questions.push(wrongQ);
+                        addedIds.add(wrongQ.id);
+                    }
+                }
+            } catch {
+                // Sessizce devam et
+            }
+        }
+
+        // 2. Kategori dağılımını belirle
+        const targetCategories = questions.length > 0
+            ? ['trafik', 'trafik', 'ilkyardim', 'motor']
+            : ['trafik', 'trafik', 'ilkyardim', 'motor', 'adap'];
+
+        for (const cat of targetCategories) {
+            const { data: catQuestions } = await supabase
+                .from('questions')
+                .select('*')
+                .eq('category', cat)
+                .eq('is_active', true)
+                .limit(20);
+
+            if (catQuestions && catQuestions.length > 0) {
+                const available = catQuestions.filter(q => !addedIds.has(q.id));
+                const pool = available.length > 0 ? available : catQuestions;
+                const picked = pool[Math.floor(Math.random() * pool.length)];
+                if (picked && !addedIds.has(picked.id)) {
+                    questions.push(picked);
+                    addedIds.add(picked.id);
+                } else if (picked) {
+                    questions.push(picked);
+                }
+            }
+        }
+
+        // Eğer 5 soruya ulaşılamadıysa genel aktif sorulardan tamamla
+        if (questions.length < 5) {
+            const { data: fallback } = await supabase
+                .from('questions')
+                .select('*')
+                .eq('is_active', true)
+                .limit(15);
+
+            if (fallback) {
+                for (const f of fallback) {
+                    if (questions.length >= 5) break;
+                    if (!addedIds.has(f.id)) {
+                        questions.push(f);
+                        addedIds.add(f.id);
+                    }
+                }
+            }
+        }
+
+        // Fisher-Yates karıştırma
+        const shuffled = [...questions];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        return shuffled.slice(0, 5);
+    } catch (error) {
+        return handleApiError('fetchDailyChallengeQuestions', error, []);
+    }
+};
+

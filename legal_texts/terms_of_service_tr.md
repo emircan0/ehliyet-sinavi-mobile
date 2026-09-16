@@ -30,7 +30,7 @@ Uygulama içerisinde yer alan tüm tasarım öğeleri, arayüz, logolar, yazıl�
 ## 6. Sorumluluk Reddi (Disclaimer of Warranties)
 Uygulama "OLDUĞU GİBİ" ve "MEVCUT HALİYLE" sunulmaktadır. Geliştirici;
 - Uygulamanın kesintisiz, hatasız veya siber saldırılara karşı tamamen korunaklı olacağını garanti etmez.
-- **Sınav Başarısı Garantisi Vermez:** Bu uygulama bir eğitim yardımcı aracıdır. Uygulamadaki denemelerde başarılı olmanız, resmi ehliyet sınavında başarılı olacağınızı kesinlikle taahhüt etmez. Resmi müfredat, mevzuat ve sorular Milli Eğitim Bakanlığı (MEB) tarafından belirlenmektedir ve uygulama sadece olası içeriklere karşı sizi hazırlamayı amaçlar.
+- **Resmi Kurumlardan Bağımsızlık ve Sınav Başarısı:** Bu uygulama, Türkiye'deki sürücü belgesi sınavlarına hazırlanmanıza yardımcı olmak amacıyla bağımsız olarak geliştirilmiş özel bir eğitim destek aracıdır. Herhangi bir bakanlık, kamu kurumu veya resmi teşkilat ile doğrudan ya da dolaylı bir bağı, ortaklığı, onayı veya resmi temsiliyet yetkisi bulunmamaktadır. Uygulamadaki denemelerde elde edilen başarı puanları, resmi ehliyet sınavını kesinlikle geçeceğinizi taahhüt etmez.
 - **AI Hata Payı:** "AI Hoca" özelliği yapay zeka altyapısına dayanır. AI tarafından üretilen içerik ve analizler her zaman %100 doğru olmayabilir; nihai doğrulama kullanıcının sorumluluğundadır.
 
 ## 7. Sorumluluğun Sınırlandırılması

@@ -136,13 +136,15 @@ export async function sendImmediateNotification(title: string, body: string, dat
 }
 
 const NOTIFICATION_MESSAGES = [
+    { title: "Serin yanmak üzere! 🔥 (~2 dk)", body: "Bugünkü 5 soruluk mini görevi tamamla, serini koru ve +1 kredi kazan." },
+    { title: "Günün 5 sorusu seni bekliyor 🎯", body: "Sadece 2 dakikada günün testini çöz, serini uzat ve hedefine yaklaş." },
     { title: "Sağa dönüşlerde kural neydi? 🤔", body: "Sınavda en çok karıştırılan trafik kurallarından birini 2 dakikada tekrar etmeye ne dersin?" },
-    { title: "Trafik levhaları testi seni bekliyor 🚦", body: "Günün hap bilgisi hazır! Sınavda çıkabilecek 10 soruyla hafızanı tazele." },
+    { title: "Trafik levhaları testi seni bekliyor 🚦", body: "Günün hap bilgisi hazır! Sınavda çıkabilecek sorularla hafızanı tazele." },
     { title: "Direksiyona bir adım daha yakınsın 🚗", body: "Ehliyetine kavuşmak için bugünkü kısa antrenmanını tamamla, formunu koru." },
     { title: "Bugün nasılsın? 🌟", body: "Sınav hedefine ulaşmak için günde sadece 5 dakika pratik yapmak çok şeyi değiştirir." },
-    { title: "Çalışma serin bozulmasın! 🔥", body: "Bugünkü antrenmanını tamamlayıp dünkü başarını devam ettirmek ister misin?" },
-    { title: "Motor soğumadan biraz pratik? 🏍️", body: "Senin için hazırladığımız özel sorular seni bekliyor, üstelik çok vaktini almayacak." },
-    { title: "Geçiş üstünlüğü kimde? 🚑", body: "Kavşak soruları bazen kafa karıştırır. Hemen bir mini test çözerek kendini sına!" },
+    { title: "Çalışma serin bozulmasın! 🔥", body: "Bugünkü antrenmanını tamamlayıp dünkü serini devam ettirmek ister misin?" },
+    { title: "Motor soğumadan biraz pratik? 🏍️", body: "Senin için hazırladığımız özel sorular seni bekliyor, üstelik sadece 2 dakika." },
+    { title: "Geçiş üstünlüğü kimde? 🚑", body: "Kavşak soruları bazen kafa karıştırır. Hemen 5 soruluk mini testle kendini sına!" },
     { title: "Hedefine odaklan 🎯", body: "Sınavı ilk seferde geçmek tesadüf değildir. Hadi günlük egzersizini aradan çıkaralım." }
 ];
 
@@ -173,11 +175,12 @@ export async function scheduleDailyReminder(fixedHour: number, fixedMinute: numb
             
             if (fixedDate > now) {
                 const randomMsg = NOTIFICATION_MESSAGES[Math.floor(Math.random() * NOTIFICATION_MESSAGES.length)];
+                const route = randomMsg.title.includes('Seri') || randomMsg.title.includes('5 soru') ? '/quiz/daily' : '/quiz/quick';
                 await Notifications.scheduleNotificationAsync({
                     content: {
                         title: randomMsg.title,
                         body: randomMsg.body,
-                        data: { route: '/quiz/quick' },
+                        data: { route },
                         sound: true,
                     },
                     trigger: { type: 'date', date: fixedDate } as any,

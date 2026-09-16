@@ -10,16 +10,19 @@ import {
     StyleSheet,
     Animated,
     Alert,
+    Share,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Circle, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Share2, Sparkles } from 'lucide-react-native';
 import { supabase } from '../../src/api/supabase';
 import * as Haptics from 'expo-haptics';
 import { useSubscriptionStore } from '../../src/store/useSubscriptionStore';
 import { adService } from '../../src/services/adService';
 import { useQuizStore } from '../../src/store/useQuizStore';
 import { usePremiumAccess } from '../../src/hooks/usePremiumAccess';
+import { analytics } from '../../src/services/analytics';
 
 const { width, height } = Dimensions.get('window');
 const isSmall = height < 700;
@@ -126,6 +129,9 @@ export default function QuizResultScreen() {
         wrong?: string | string[];
         empty?: string | string[];
         total?: string | string[];
+        isDaily?: string;
+        streakCount?: string;
+        dailyAwarded?: string;
     }>();
     const isPremium = useSubscriptionStore(state => state.isPremium);
     const addCredits = useSubscriptionStore(state => state.addCredits);
@@ -154,6 +160,31 @@ export default function QuizResultScreen() {
     const returnHome = () => {
         adService.showInterstitialAtStudyBreak(isPremium);
         router.replace('/(tabs)/');
+    };
+
+    const handleShareResult = async () => {
+        if (!result) return;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+        analytics.trackEvent({
+            eventName: 'result_shared',
+            metadata: {
+                score: result.score,
+                correct: result.correct_count,
+                wrong: result.wrong_count,
+            }
+        });
+
+        const shareMessage = `Ehliyet Hocam deneme sınavında ${result.correct_count} doğru ile %${Math.round(result.score)} başarı puanı aldım! 🚗💨\n\nSınav stresini bitirmek ve kendi seviyeni test etmek için hemen indir: https://ehliyethocam.app`;
+
+        try {
+            await Share.share({
+                message: shareMessage,
+                title: 'Ehliyet Sınavı Başarım',
+            });
+        } catch (error) {
+            console.log('Share error:', error);
+        }
     };
 
     useEffect(() => {
@@ -286,6 +317,37 @@ export default function QuizResultScreen() {
                     </Text>
                 </View>
 
+                {/* Günlük Meydan Okuma Rozeti */}
+                {params.isDaily === 'true' && (
+                    <View style={{
+                        backgroundColor: '#fff7ed',
+                        borderColor: '#fed7aa',
+                        borderWidth: 1.5,
+                        borderRadius: 20,
+                        paddingVertical: 12,
+                        paddingHorizontal: 16,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginTop: vg,
+                    }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 26, marginRight: 10 }}>🔥</Text>
+                            <View>
+                                <Text style={{ fontSize: 15, fontWeight: '900', color: '#c2410c' }}>
+                                    {params.streakCount ? `${params.streakCount} Günlük Seri!` : 'Serin Devam Ediyor!'}
+                                </Text>
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#ea580c' }}>
+                                    {params.dailyAwarded === 'true' ? '🎁 +1 Kredi kazandın' : 'Bugünkü görev tamamlandı'}
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={{ backgroundColor: '#ffedd5', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#c2410c' }}>BAŞARILI</Text>
+                        </View>
+                    </View>
+                )}
+
                 {/* ─ 3 stat kutu ─ */}
                 <View style={[s.statsRow, { marginTop: vg }]}>
                     <StatBox label="Doğru" value={correct} color="#10b981" bg="#f0fdf4" brd="#bbf7d0" />
@@ -318,6 +380,16 @@ export default function QuizResultScreen() {
 
                 {/* ─ Butonlar ─ */}
                 <View style={[s.btns, { marginTop: 'auto', gap: isSmall ? 8 : 10, paddingBottom: isSmall ? 12 : 20 }]}>
+                    {/* Sonucumu Paylaş (Viral Büyüme) */}
+                    <TouchableOpacity
+                        onPress={handleShareResult}
+                        activeOpacity={0.85}
+                        style={[s.shareBtn, { height: isSmall ? 50 : 54 }]}
+                    >
+                        <Share2 size={18} color="#ffffff" style={{ marginRight: 8 }} />
+                        <Text style={s.shareBtnTxt}>Sonucumu Paylaş (%{Math.round(result?.score || 0)} Başarı)</Text>
+                    </TouchableOpacity>
+
                     {wrong > 0 && (
                         <TouchableOpacity
                             onPress={() => {
@@ -499,6 +571,20 @@ const s = StyleSheet.create({
     },
     btns: {
         // gap ve paddingBottom dışarıdan
+    },
+    shareBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#0284c7',
+        borderRadius: 16,
+        paddingHorizontal: 16,
+    },
+    shareBtnTxt: {
+        color: '#ffffff',
+        fontSize: 15,
+        fontWeight: '800',
+        letterSpacing: -0.2,
     },
     outlineBtn: {
         flexDirection: 'row',

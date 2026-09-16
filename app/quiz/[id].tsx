@@ -19,21 +19,23 @@ import {
     fetchMistakeQuestions, 
     fetchFavoriteQuestions,
     toggleFavorite,
-    fetchFavoriteIds
+    fetchFavoriteIds,
+    fetchDailyChallengeQuestions
 } from '../../src/api/queries';
 import { useQuizStore } from '../../src/store/useQuizStore';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { QuestionImage } from '../../src/components/quiz/QuestionImage';
 import { useSubscriptionStore } from '../../src/store/useSubscriptionStore';
+import { useStreakStore } from '../../src/store/useStreakStore';
 import { purchaseService } from '../../src/services/purchaseService';
 import { adService } from '../../src/services/adService';
 import { analytics } from '../../src/services/analytics';
 
-const EXTRA_GENERAL_EXAM_CREDIT_COST = 6;
+const EXTRA_GENERAL_EXAM_CREDIT_COST = 3;
 
 export default function QuizScreen() {
-    const { id, fromResult } = useLocalSearchParams();
+    const { id, fromResult, accessGranted } = useLocalSearchParams();
     const router = useRouter();
     const isPremium = useSubscriptionStore(state => state.isPremium);
     const spendCredits = useSubscriptionStore(state => state.spendCredits);
@@ -53,6 +55,26 @@ export default function QuizScreen() {
     const [reportModalVisible, setReportModalVisible] = useState(false);
     const [reportReason, setReportReason] = useState('');
     const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+    const [unlockedExplanationIds, setUnlockedExplanationIds] = useState<string[]>([]);
+
+    const handleUnlockExplanation = () => {
+        if (!currentQuestion) return;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+        const adShown = adService.showRewarded(() => {
+            setUnlockedExplanationIds(prev => [...prev, currentQuestion.id]);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Toast.show({
+                type: 'success',
+                text1: 'AI Analizi Açıldı! 💡',
+                text2: 'Sorunun detaylı çözümünü aşağıda görebilirsin.',
+            });
+        });
+
+        if (!adShown) {
+            Alert.alert("Bilgi", "Video reklam yükleniyor, lütfen birkaç saniye sonra tekrar deneyin.");
+        }
+    };
 
     const isTopicQuiz = ['trafik', 'motor', 'ilkyardim', 'adap'].includes(id as string);
 
@@ -72,9 +94,19 @@ export default function QuizScreen() {
                 let data = [];
                 const idString = id as string;
 
-                if (idString === 'general' && !isPremium && !generalExtraAccessRef.current) {
-                    const isUnlockedStr = await AsyncStorage.getItem('@unlocked_exam_general');
-                    if (isUnlockedStr === 'true') {
+                if (idString === 'general' && !isPremium && !generalExtraAccessRef.current && accessGranted !== 'true') {
+                    let hasSavedGeneral = false;
+                    try {
+                        const savedStateStr = await AsyncStorage.getItem('@quiz_state_general');
+                        if (savedStateStr) {
+                            const parsed = JSON.parse(savedStateStr);
+                            if (parsed?.questions && parsed.questions.length > 0) {
+                                hasSavedGeneral = true;
+                            }
+                        }
+                    } catch (e) {}
+
+                    if (hasSavedGeneral) {
                         generalExtraAccessRef.current = true;
                     } else {
                         Alert.alert(
@@ -98,7 +130,6 @@ export default function QuizScreen() {
                                     text: `${EXTRA_GENERAL_EXAM_CREDIT_COST} Kredi Kullan`,
                                     onPress: async () => {
                                         if (spendCredits(EXTRA_GENERAL_EXAM_CREDIT_COST)) {
-                                            await AsyncStorage.setItem('@unlocked_exam_general', 'true');
                                             generalExtraAccessRef.current = true;
                                             loadQuestions();
                                         } else {
@@ -151,7 +182,13 @@ export default function QuizScreen() {
                     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idString);
 
                     // --- ÖZEL MODLAR BURADA YAKALANIYOR ---
-                    if (idString === 'quick' && user) {
+                    if (idString === 'daily') {
+                        data = await fetchDailyChallengeQuestions(user?.id);
+                        analytics.trackEvent({
+                            eventName: 'daily_challenge_started',
+                            metadata: { question_count: data?.length || 0 }
+                        });
+                    } else if (idString === 'quick' && user) {
                         data = await fetchQuickPracticeQuestions(user.id);
                     } else if (idString === 'mistakes' && user) {
                         if (fromResult === 'true') {
@@ -284,7 +321,8 @@ export default function QuizScreen() {
 
             let quizType = 'practice';
             let resolvedCategory = id as string;
-            if (id === 'quick') { quizType = 'quick'; resolvedCategory = 'general'; }
+            if (id === 'daily') { quizType = 'daily'; resolvedCategory = 'general'; }
+            else if (id === 'quick') { quizType = 'quick'; resolvedCategory = 'general'; }
             else if (id === 'mistakes') { quizType = 'mistakes'; resolvedCategory = 'general'; }
             else if (id === 'favorites') { quizType = 'favorites'; resolvedCategory = 'general'; }
             else if (typeof id === 'string' && (/^\d+$/.test(id) || /^[0-9a-f]{8}-/i.test(id))) quizType = 'exam';
@@ -333,6 +371,15 @@ export default function QuizScreen() {
                 durationSeconds
             );
 
+            // Günlük Meydan Okuma Tamamlama (İdempotent: Mükerrer ödül kesinlikle verilmez)
+            let dailyAwarded = false;
+            let currentStreak = 0;
+            if (id === 'daily') {
+                const streakResult = useStreakStore.getState().completeDailyChallenge();
+                dailyAwarded = streakResult.awarded;
+                currentStreak = streakResult.streakCount;
+            }
+
             adService.showPostQuizAd(isPremium, quizType, () => {
                 useQuizStore.getState().unlockMistakes();
             });
@@ -343,7 +390,10 @@ export default function QuizScreen() {
                     correct: String(correctCount),
                     wrong: String(wrongCount),
                     empty: String(emptyCount),
-                    total: String(questions.length)
+                    total: String(questions.length),
+                    isDaily: id === 'daily' ? 'true' : 'false',
+                    streakCount: id === 'daily' ? String(currentStreak) : undefined,
+                    dailyAwarded: dailyAwarded ? 'true' : 'false'
                 }
             });
         } catch (error) {
@@ -586,13 +636,54 @@ export default function QuizScreen() {
                 </View>
 
                 {hasAnswered && currentQuestion.explanation && (
-                    <View className="m-6 p-6 rounded-[32px] bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/50">
-                        <View className="flex-row items-center mb-3">
-                            <Sparkles size={18} color="#2563eb" />
-                            <Text className="ml-2 font-black text-blue-900 dark:text-blue-400">AI Hoca Yanıtı</Text>
+                    (selectedAnswers[currentIndex]?.isCorrect || isPremium || unlockedExplanationIds.includes(currentQuestion.id)) ? (
+                        <View className="m-6 p-6 rounded-[32px] bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/50">
+                            <View className="flex-row items-center justify-between mb-3">
+                                <View className="flex-row items-center">
+                                    <Sparkles size={18} color="#2563eb" />
+                                    <Text className="ml-2 font-black text-blue-900 dark:text-blue-400">AI Koç Çözüm Analizi</Text>
+                                </View>
+                                {isPremium && (
+                                    <View className="bg-amber-100 dark:bg-amber-900/40 px-2.5 py-1 rounded-full">
+                                        <Text className="text-[10px] font-black text-amber-700 dark:text-amber-300">PRO VIP</Text>
+                                    </View>
+                                )}
+                            </View>
+                            <Text className="text-slate-600 dark:text-slate-300 leading-6">{currentQuestion.explanation}</Text>
                         </View>
-                        <Text className="text-slate-600 dark:text-slate-300 leading-6">{currentQuestion.explanation}</Text>
-                    </View>
+                    ) : (
+                        <View className="m-6 p-5 rounded-[28px] bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-sm">
+                            <View className="flex-row items-center mb-2">
+                                <View className="w-7 h-7 rounded-full bg-rose-100 dark:bg-rose-950 items-center justify-center mr-2.5">
+                                    <Text className="text-xs">💡</Text>
+                                </View>
+                                <Text className="font-black text-slate-900 dark:text-white text-base">
+                                    Neden Yanlış Yaptın?
+                                </Text>
+                            </View>
+                            <Text className="text-slate-500 dark:text-slate-400 text-xs leading-5 mb-4">
+                                Bu sorunun detaylı mantığını ve doğru cevabın püf noktasını AI Koç ile hemen öğren.
+                            </Text>
+                            <View className="flex-row gap-2.5">
+                                <TouchableOpacity
+                                    onPress={handleUnlockExplanation}
+                                    activeOpacity={0.8}
+                                    className="flex-1 flex-row items-center justify-center bg-blue-600 active:bg-blue-700 py-3 px-3 rounded-xl"
+                                >
+                                    <Text className="text-white text-xs font-black mr-1">🎁 Reklam İzle</Text>
+                                    <Text className="text-blue-100 text-[11px] font-semibold">(Analizi Aç)</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => router.push('/paywall')}
+                                    activeOpacity={0.8}
+                                    className="flex-row items-center justify-center bg-amber-500 active:bg-amber-600 py-3 px-3 rounded-xl"
+                                >
+                                    <Sparkles size={14} color="#ffffff" style={{ marginRight: 4 }} />
+                                    <Text className="text-white text-xs font-black">Sınırsız VIP</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    )
                 )}
             </ScrollView>
 

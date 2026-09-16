@@ -13,12 +13,14 @@ import { ScreenLayout } from '../../src/components/ScreenLayout';
 import { LeaderboardWidget } from '../../src/components/LeaderboardWidget';
 import { fetchHomeDashboardData } from '../../src/api/queries';
 import { useSubscriptionStore } from '../../src/store/useSubscriptionStore';
+import { useStreakStore } from '../../src/store/useStreakStore';
 import { useAuth } from '../../src/hooks/useAuth';
 import { usePremiumAccess } from '../../src/hooks/usePremiumAccess';
 import { useNotificationStore, NotificationType } from '../../src/store/useNotificationStore';
 import { useThemeMode } from '../../src/hooks/useThemeMode';
 import { adService } from '../../src/services/adService';
 import { purchaseService } from '../../src/services/purchaseService';
+import { analytics } from '../../src/services/analytics';
 import { supabase } from '../../src/api/supabase';
 import { containsProfanity } from '../../src/utils/profanityFilter';
 
@@ -55,6 +57,19 @@ export default function Home() {
     // Store Bağlantısı
     const { notifications, addNotification, markAsRead, markAllAsRead } = useNotificationStore();
     const unreadCount = notifications.filter(n => !n.isRead).length;
+
+    // Günlük Seri (Streak) Bağlantısı
+    const streakCount = useStreakStore(state => state.streakCount);
+    const bestStreak = useStreakStore(state => state.bestStreak);
+    const isDailyCompleted = useStreakStore(state => state.isCompletedToday());
+
+    useEffect(() => {
+        useStreakStore.getState().checkStreakIntegrity();
+        analytics.trackEvent({
+            eventName: 'daily_challenge_viewed',
+            metadata: { streak: streakCount, completed_today: isDailyCompleted }
+        });
+    }, []);
 
     const [isLoading, setIsLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -164,20 +179,27 @@ export default function Home() {
             return;
         }
 
-        const isUnlockedStr = await AsyncStorage.getItem('@unlocked_exam_general');
-        if (isUnlockedStr === 'true') {
-            router.push('/quiz/general' as any);
-            return;
+        // Eğer yarıda kalmış bir genel deneme varsa doğrudan devam ettir
+        try {
+            const savedStateStr = await AsyncStorage.getItem('@quiz_state_general');
+            if (savedStateStr) {
+                const parsed = JSON.parse(savedStateStr);
+                if (parsed?.questions && parsed.questions.length > 0) {
+                    router.push({ pathname: '/quiz/[id]', params: { id: 'general', accessGranted: 'true' } });
+                    return;
+                }
+            }
+        } catch (e) {
+            console.error("Yarıda kalan sınav kontrolü hatası:", e);
         }
 
         checkAccess({
-            onSuccess: async () => {
-                await AsyncStorage.setItem('@unlocked_exam_general', 'true');
-                router.push('/quiz/general' as any);
+            onSuccess: () => {
+                router.push({ pathname: '/quiz/[id]', params: { id: 'general', accessGranted: 'true' } });
             },
             featureName: 'Genel Deneme',
             onAdRequired: triggerRandomAd,
-            creditCost: 6
+            creditCost: 3
         });
     };
 
@@ -259,16 +281,43 @@ export default function Home() {
             {/* --- HEADER --- */}
             <View className="px-6 py-2 flex-row justify-between items-center z-10 mt-2">
                 <View className="flex-1 pr-4">
-                    <Text className="text-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">
+                    <Text className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">
                         Hoş Geldin
                     </Text>
-                    <Text className="text-[28px] font-black text-slate-900 dark:text-white tracking-tight leading-tight" numberOfLines={1}>
+                    <Text className="text-[26px] font-bold text-slate-800 dark:text-white leading-tight" numberOfLines={1}>
                         {(userName || 'Sürücü').split(' ')[0]}
                     </Text>
                 </View>
 
-                {/* BİLDİRİM ZİL BUTONU */}
-                <View className="flex-row items-center">
+                {/* STREAK & BİLDİRİM ZİL BUTONU */}
+                <View className="flex-row items-center gap-x-2">
+                    {/* STREAK (ALEV) ROZETİ */}
+                    <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            Alert.alert(
+                                streakCount > 0 ? `🔥 ${streakCount} Günlük Seri!` : '🔥 Günlük Seri',
+                                streakCount > 0
+                                    ? `Tebrikler! ${streakCount} gündür aralıksız pratik yapıyorsun.\n\nEn iyi rekorun: ${bestStreak} gün.`
+                                    : 'Her gün 5 soru çözerek serini başlatabilir ve her gün +1 bedava kredi kazanabilirsin!',
+                                [{ text: 'Harika!' }]
+                            );
+                        }}
+                        className={`flex-row items-center px-3 py-2 rounded-full border shadow-sm ${
+                            streakCount > 0
+                                ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-200 dark:border-orange-800/50 shadow-orange-500/10'
+                                : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 shadow-slate-200/50 dark:shadow-none'
+                        }`}
+                    >
+                        <Text className="text-base mr-1">{streakCount > 0 ? '🔥' : '⚡'}</Text>
+                        <Text className={`text-[13px] font-bold ${
+                            streakCount > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-slate-400'
+                        }`}>
+                            {streakCount > 0 ? `${streakCount} Gün` : 'Seri'}
+                        </Text>
+                    </TouchableOpacity>
+
                     <TouchableOpacity
                         onPress={() => setShowNotifications(true)}
                         className="w-11 h-11 bg-white dark:bg-slate-900 rounded-full items-center justify-center border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none active:opacity-70"
@@ -297,8 +346,8 @@ export default function Home() {
                                         <Zap size={20} color="#f59e0b" fill="#f59e0b" />
                                     </View>
                                     <View className="flex-1">
-                                        <Text className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5" numberOfLines={1}>Mevcut Kredin</Text>
-                                        <Text className="text-[18px] font-black text-slate-900 dark:text-white leading-none" numberOfLines={1}>{credits} Kredi</Text>
+                                        <Text className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1" numberOfLines={1}>Mevcut Kredin</Text>
+                                        <Text className="text-[17px] font-bold text-slate-800 dark:text-white leading-none" numberOfLines={1}>{credits} Kredi</Text>
                                     </View>
                                 </View>
                                 <TouchableOpacity
@@ -338,14 +387,14 @@ export default function Home() {
                             <View className="flex-1 pr-4 z-10">
                                 <View className="flex-row items-center bg-white/20 dark:bg-rose-950/40 self-start px-2 py-1 rounded-lg mb-2 border border-white/20 dark:border-rose-800/50">
                                     <Timer size={12} color="#ffffff" className="mr-1.5" />
-                                    <Text className="text-white text-[10px] font-black uppercase tracking-widest">
+                                    <Text className="text-white text-[10px] font-bold uppercase tracking-wider">
                                         SON FIRSAT: {timeLeft.hours.toString().padStart(2, '0')}:{timeLeft.minutes.toString().padStart(2, '0')}:{timeLeft.seconds.toString().padStart(2, '0')}
                                     </Text>
                                 </View>
-                                <Text className="text-white font-black text-[20px] tracking-tight leading-6 mb-1">
+                                <Text className="text-white font-bold text-[19px] leading-6 mb-1">
                                     Zamlardan Etkilenmeyin
                                 </Text>
-                                <Text className="text-rose-100/90 text-[12px] font-bold leading-4">
+                                <Text className="text-rose-100/90 text-[12px] font-medium leading-4">
                                     Premium'a geçerek sınırsız erişim hakkını indirimli fiyattan yakalayın!
                                 </Text>
                             </View>
@@ -359,6 +408,80 @@ export default function Home() {
                         </TouchableOpacity>
                     </View>
                 )}
+
+                {/* --- GÜNÜN GÖREVİ (STREAK & DAILY CHALLENGE) --- */}
+                <View className="px-6 mb-4">
+                    <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            if (isDailyCompleted) {
+                                Alert.alert(
+                                    "Bugünkü Görev Tamamlandı! 🎉",
+                                    `Bugünün 5 sorusunu tamamlayarak serini korudun (${streakCount} Gün).\n\nYarın Türkiye saatiyle 00:00'dan sonra yeni sorularla serini uzatabilirsin!`,
+                                    [{ text: "Tamam" }]
+                                );
+                            } else {
+                                router.push({ pathname: '/quiz/[id]', params: { id: 'daily' } });
+                            }
+                        }}
+                        className={`rounded-[26px] p-5 relative overflow-hidden border shadow-md ${
+                            isDailyCompleted
+                                ? 'bg-emerald-500/10 dark:bg-emerald-950/25 border-emerald-500/30'
+                                : 'bg-orange-500/10 dark:bg-orange-950/30 border-orange-500/30 shadow-orange-500/10'
+                        }`}
+                    >
+                        <View className="relative z-10">
+                            <View className="flex-row items-center justify-between mb-2">
+                                <View className={`flex-row items-center px-2.5 py-1 rounded-lg border ${
+                                    isDailyCompleted
+                                        ? 'bg-emerald-500/20 border-emerald-500/30'
+                                        : 'bg-orange-500/20 border-orange-500/30'
+                                }`}>
+                                    <Text className="text-base mr-1.5">{isDailyCompleted ? '🎉' : '🔥'}</Text>
+                                    <Text className={`text-[11px] font-bold uppercase tracking-wider ${
+                                        isDailyCompleted ? 'text-emerald-700 dark:text-emerald-300' : 'text-orange-700 dark:text-orange-300'
+                                    }`}>
+                                        {isDailyCompleted ? 'GÜNLÜK GÖREV TAMAMLANDI' : 'GÜNÜN GÖREVİ'}
+                                    </Text>
+                                </View>
+
+                                {!isDailyCompleted && (
+                                    <View className="bg-amber-500/20 px-2 py-0.5 rounded-md border border-amber-500/30">
+                                        <Text className="text-amber-700 dark:text-amber-300 font-bold text-[10px]">🎁 +1 Kredi</Text>
+                                    </View>
+                                )}
+                            </View>
+
+                            <Text className="text-slate-800 dark:text-white text-[18px] font-bold mb-1">
+                                {isDailyCompleted
+                                    ? `Serin Korundu: ${streakCount} Günlük Seri! 🔥`
+                                    : streakCount === 0
+                                        ? '5 Soruyla Yeni Serini Başlat 🔥'
+                                        : `${streakCount} Günlük Serini Koru 🔥`
+                                }
+                            </Text>
+
+                            <Text className="text-slate-500 dark:text-slate-400 text-[12px] font-normal leading-4 mb-4 pr-6">
+                                {isDailyCompleted
+                                    ? 'Harikasın! Bugünkü görevini başarıyla tamamladın. Yarın yeni sorularla serini devam ettir.'
+                                    : '5 Soru • ~2 Dakika • Günün mini testini çözerek serini koru ve +1 Kredi kazan.'
+                                }
+                            </Text>
+
+                            <View className={`self-start px-4 py-2.5 rounded-xl flex-row items-center shadow-sm ${
+                                isDailyCompleted
+                                    ? 'bg-emerald-600 dark:bg-emerald-700'
+                                    : 'bg-orange-500 dark:bg-orange-600'
+                            }`}>
+                                <Text className="text-white font-semibold text-[13px] mr-2">
+                                    {isDailyCompleted ? 'Bugün Tamamlandı ✓' : 'Hemen Çöz (~2 dk)'}
+                                </Text>
+                                <ChevronRight size={15} color="#ffffff" />
+                            </View>
+                        </View>
+                    </TouchableOpacity>
+                </View>
 
                 {/* --- ANA AKSİYONLAR --- */}
                 {/* 1. HERO CARD: Hızlı Antrenman */}
@@ -376,18 +499,18 @@ export default function Home() {
                         <View className="relative z-10 flex-row justify-between items-start">
                             <View className="flex-1">
                                 <View className="bg-white/20 dark:bg-blue-500/20 self-start px-2.5 py-1 rounded-lg mb-4 border border-white/20 dark:border-blue-400/30">
-                                    <Text className="text-white dark:text-blue-400 text-[10px] font-black tracking-widest uppercase">Hızlı Pratik</Text>
+                                    <Text className="text-white dark:text-blue-300 text-[10px] font-bold tracking-wider uppercase">Hızlı Pratik</Text>
                                 </View>
 
-                                <Text className="text-white text-[26px] font-black tracking-tight mb-1">
+                                <Text className="text-white text-[23px] font-bold mb-1">
                                     10 Soru Çöz
                                 </Text>
-                                <Text className="text-blue-100/90 dark:text-slate-400 text-[13px] font-medium mb-6 leading-5 pr-4">
+                                <Text className="text-blue-100/85 dark:text-slate-400 text-[13px] font-normal mb-5 leading-5 pr-4">
                                     Zaman kaybetmeden hemen başla.
                                 </Text>
 
                                 <View className="bg-white dark:bg-blue-600 self-start px-4 py-2.5 rounded-xl flex-row items-center shadow-sm">
-                                    <Text className="text-blue-700 dark:text-white font-bold text-[14px] mr-2">Hemen Başla</Text>
+                                    <Text className="text-blue-700 dark:text-white font-semibold text-[13.5px] mr-2">Hemen Başla</Text>
                                     <ChevronRight size={16} color={isDarkMode ? "#ffffff" : "#1d4ed8"} />
                                 </View>
                             </View>
@@ -410,10 +533,10 @@ export default function Home() {
                             <View className="flex-1 pr-4">
                                 <View className="flex-row items-center mb-2">
                                     <View className="w-2 h-2 bg-rose-500 rounded-full mr-2" />
-                                    <Text className="text-slate-500 dark:text-slate-400 font-bold text-[10px] uppercase tracking-widest">Sınav Provası</Text>
+                                    <Text className="text-slate-400 dark:text-slate-500 font-semibold text-[10px] uppercase tracking-wider">Sınav Provası</Text>
                                 </View>
-                                <Text className="text-slate-900 dark:text-white font-black text-[18px] mb-0.5 tracking-tight">Genel Deneme Modu</Text>
-                                <Text className="text-slate-500 dark:text-slate-400 text-[12px] font-medium">MEB müfredatına tam uygun 50 soru.</Text>
+                                <Text className="text-slate-800 dark:text-white font-bold text-[17px] mb-0.5">Genel Deneme Modu</Text>
+                                <Text className="text-slate-500 dark:text-slate-400 text-[12px] font-normal">Güncel sınav konularına yönelik 50 soru.</Text>
                             </View>
                             <View className="w-12 h-12 bg-slate-50 dark:bg-slate-800 rounded-2xl items-center justify-center border border-slate-100 dark:border-slate-700/50 shadow-sm">
                                 <ChevronRight size={20} color={isDarkMode ? "#cbd5e1" : "#64748b"} />
@@ -424,7 +547,7 @@ export default function Home() {
 
                 {/* --- HIZLI KISAYOLLAR --- */}
                 <View className="px-6 mb-8">
-                    <Text className="text-[16px] font-black text-slate-900 dark:text-white tracking-tight mb-3">Kısayollar</Text>
+                    <Text className="text-[16px] font-bold text-slate-800 dark:text-white mb-3">Kısayollar</Text>
                     <View className="flex-row justify-between">
                         {/* 1. İstatistik */}
                         <TouchableOpacity 
@@ -435,7 +558,7 @@ export default function Home() {
                             <View className="w-10 h-10 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl items-center justify-center mb-2">
                                 <TrendingUp size={20} color="#6366f1" />
                             </View>
-                            <Text className="text-[11px] font-bold text-slate-700 dark:text-slate-300">İstatistik</Text>
+                            <Text className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">İstatistik</Text>
                         </TouchableOpacity>
 
                         {/* 2. Hatalarım */}
@@ -447,7 +570,7 @@ export default function Home() {
                             <View className="w-10 h-10 bg-rose-50 dark:bg-rose-500/10 rounded-2xl items-center justify-center mb-2">
                                 <XCircle size={20} color="#f43f5e" />
                             </View>
-                            <Text className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Hatalarım</Text>
+                            <Text className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Hatalarım</Text>
                         </TouchableOpacity>
 
                         {/* 3. Favoriler */}
@@ -459,7 +582,7 @@ export default function Home() {
                             <View className="w-10 h-10 bg-amber-50 dark:bg-amber-500/10 rounded-2xl items-center justify-center mb-2">
                                 <Star size={20} color="#f59e0b" />
                             </View>
-                            <Text className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Favoriler</Text>
+                            <Text className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Favoriler</Text>
                         </TouchableOpacity>
 
                         {/* 4. Notlar */}
@@ -471,7 +594,7 @@ export default function Home() {
                             <View className="w-10 h-10 bg-emerald-50 dark:bg-emerald-500/10 rounded-2xl items-center justify-center mb-2">
                                 <BookOpen size={20} color="#10b981" />
                             </View>
-                    <Text className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Notlar</Text>
+                            <Text className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Notlar</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -494,8 +617,8 @@ export default function Home() {
                             <BrainCircuit size={28} color="#ffffff" />
                         </View>
                         <View className="flex-1">
-                            <Text className="text-white text-[16px] font-black tracking-tight mb-1">Anlamadığın soru mu var?</Text>
-                            <Text className="text-indigo-100/80 text-[12px] font-medium leading-4">Yapay zeka asistanınla hemen çalış.</Text>
+                            <Text className="text-white text-[15px] font-bold mb-1">Anlamadığın soru mu var?</Text>
+                            <Text className="text-indigo-100/80 text-[12px] font-normal leading-4">Yapay zeka asistanınla hemen çalış.</Text>
                         </View>
                         <View className="w-8 h-8 bg-white/10 rounded-full items-center justify-center border border-white/20">
                             <ChevronRight size={16} color="#ffffff" />
@@ -506,7 +629,7 @@ export default function Home() {
                 {/* 4. KONU BAZLI TESTLER */}
                 <View className="px-6">
                     <View className="flex-row items-center justify-between mb-4">
-                        <Text className="text-[18px] font-black text-slate-900 dark:text-white tracking-tight">Kategoriler</Text>
+                        <Text className="text-[17px] font-bold text-slate-800 dark:text-white">Kategoriler</Text>
                     </View>
                     <View className="flex-row flex-wrap justify-between gap-y-4">
                         {categories.map((cat) => (
@@ -524,7 +647,7 @@ export default function Home() {
                                         <ChevronRight size={12} color={isDarkMode ? "#64748b" : "#94a3b8"} />
                                     </View>
                                 </View>
-                                <Text className="font-bold text-slate-900 dark:text-slate-100 text-[14px] leading-5">{cat.name}</Text>
+                                <Text className="font-semibold text-slate-800 dark:text-slate-100 text-[13.5px] leading-5">{cat.name}</Text>
                             </TouchableOpacity>
                         ))}
                     </View>
@@ -540,7 +663,7 @@ export default function Home() {
                         {/* Modal Header */}
                         <View className="px-6 py-5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex-row justify-between items-center">
                             <View>
-                                <Text className="text-xl font-black text-slate-900 dark:text-slate-100 tracking-tight">Bildirimler</Text>
+                                <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Bildirimler</Text>
                                 {unreadCount > 0 && (
                                     <Text className="text-blue-600 dark:text-blue-400 text-xs font-bold mt-0.5">{unreadCount} okuma bekleyen</Text>
                                 )}
@@ -628,7 +751,7 @@ export default function Home() {
                             <View className="w-16 h-16 rounded-full bg-blue-100 dark:bg-blue-500/20 items-center justify-center mb-4">
                                 <Sparkles size={32} color="#2563eb" />
                             </View>
-                            <Text className="text-xl font-black text-slate-900 dark:text-white text-center mb-2">
+                            <Text className="text-lg font-bold text-slate-800 dark:text-white text-center mb-2">
                                 Sana Nasıl Hitap Edelim?
                             </Text>
                             <Text className="text-[14px] text-slate-500 dark:text-slate-400 text-center leading-5">
