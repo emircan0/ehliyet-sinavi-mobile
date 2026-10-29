@@ -336,6 +336,7 @@ export class PurchaseService {
     public async presentPaywall(): Promise<boolean> {
         if (!PurchaseService.isInitialized) return false;
         try {
+            analytics.trackEvent({ eventName: 'premium_screen_viewed' });
             analytics.trackEvent({ eventName: 'purchase_started' });
             const paywallResult: PAYWALL_RESULT = await RevenueCatUI.presentPaywall();
 

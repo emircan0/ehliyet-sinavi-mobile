@@ -47,5 +47,6 @@ build.log
 
 # Exclude heavy unused folders
 AppStoreAssets/
+gorseller/
 admin-web/
 .git/

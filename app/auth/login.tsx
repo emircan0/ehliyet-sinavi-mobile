@@ -27,6 +27,7 @@ import Animated, {
     FadeInUp
 } from 'react-native-reanimated';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuthStore } from '../../src/store/useAuthStore';
 import { BlurView } from 'expo-blur';
 import { useThemeMode } from '../../src/hooks/useThemeMode';
 import Svg, { Path } from 'react-native-svg';
@@ -35,11 +36,8 @@ import { GoogleAuth } from '../../src/api/google-auth';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 
-// Google Sign-In SDK Configuration (Hardcoded for maximum reliability during testing)
-GoogleAuth.configure(
-    '247538031791-bueg0qbqglbo7p9od98lg7glgnfd47m1.apps.googleusercontent.com', // Web application (Supabase audience)
-    '247538031791-tl9ub933k1qp5q351ls1c3ubcru7uufe.apps.googleusercontent.com'  // iOS Client ID
-);
+// Google Sign-In SDK Configuration
+GoogleAuth.configure();
 
 export default function LoginScreen() {
     const router = useRouter();
@@ -209,7 +207,7 @@ export default function LoginScreen() {
             if (error?.code !== statusCodes.SIGN_IN_CANCELLED) {
                 Alert.alert(
                     'Google Girişi Hatası',
-                    error?.message || 'Giriş yapılamadı. Google OAuth istemci ayarlarını ve cihaz yapılandırmasını kontrol edin.'
+                    GoogleAuth.getHumanReadableError(error)
                 );
             }
         } finally {
@@ -243,7 +241,7 @@ export default function LoginScreen() {
                         {/* Atla Butonu (Guest) */}
                         <TouchableOpacity
                             onPress={async () => {
-                                await AsyncStorage.setItem('is_guest', 'true');
+                                await useAuthStore.getState().setGuest(true);
                                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                                 router.replace('/');
                             }}

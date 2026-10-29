@@ -36,7 +36,7 @@ export default function RootLayout() {
     const notificationsEnabled = useSettingsStore(state => state.notificationsEnabled);
     const isReminderEnabled = useSettingsStore(state => state.isReminderEnabled);
     const reminderTime = useSettingsStore(state => state.reminderTime);
-    const { user, loading: authLoading } = useAuth();
+    const { user, isGuest, loading: authLoading } = useAuth();
     const pathname = usePathname();
     const segments = useSegments();
 
@@ -89,11 +89,20 @@ export default function RootLayout() {
 
     // Use subscribe to avoid re-rendering RootLayout when isPremium changes
     useEffect(() => {
+        let loadTimer: ReturnType<typeof setTimeout> | null = null;
+
         const checkAds = (premiumStatus: boolean) => {
+            if (loadTimer) {
+                clearTimeout(loadTimer);
+                loadTimer = null;
+            }
+
             if (!premiumStatus) {
-                adService.loadRewarded();
-                adService.loadInterstitial();
-                adService.loadRewardedInterstitial();
+                // Stagger ad preloading slightly after mount to protect match rate & reduce startup contention
+                loadTimer = setTimeout(() => {
+                    adService.loadRewardedInterstitial();
+                    adService.loadRewarded();
+                }, 3500);
             }
         };
 
@@ -107,7 +116,10 @@ export default function RootLayout() {
             }
         });
 
-        return unsubscribe;
+        return () => {
+            if (loadTimer) clearTimeout(loadTimer);
+            unsubscribe();
+        };
     }, []);
 
     // 2. Push Notification Registration
@@ -178,21 +190,22 @@ export default function RootLayout() {
     }, [isDarkMode, setColorScheme]);
 
     // 2.5 SIGNED_OUT Navigation — Reactive approach:
-    // useAuthStore'un tek listener'ı session state'i günceller.
-    // Burada sadece user null olduğunda (auth yüklemesi bitmiş, oturum yok) login'e yönlendiriyoruz.
+    // Sadece oturumu olmayan VE misafir girişi yapmamış kullanıcıları login'e yönlendiriyoruz.
+    // Auth akışı veya onboarding sırasında yönlendirmeyi engelleyerek döngüleri önlüyoruz.
     useEffect(() => {
         if (authLoading) return; // Auth henüz hazır değil, bekliyoruz
-        if (!user) {
-            // Clear any guest state just in case
-            AsyncStorage.removeItem('is_guest').catch(() => {});
+        
+        const firstSegment = segments[0];
+        const isAuthOrOnboardingRoute = firstSegment === 'auth' || firstSegment === 'onboarding';
 
+        if (!user && !isGuest && !isAuthOrOnboardingRoute) {
             // Reset navigation and go to login
             if (router.canDismiss()) {
                 router.dismissAll();
             }
             router.replace('/auth/login');
         }
-    }, [authLoading, user]);
+    }, [authLoading, user, isGuest, segments]);
 
     // 3. Notification Listeners 
     useEffect(() => {

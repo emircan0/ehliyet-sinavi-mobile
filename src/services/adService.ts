@@ -25,6 +25,18 @@ class AdService {
   private rewarded: RewardedAd | null = null;
   private rewardedInterstitial: RewardedInterstitialAd | null = null;
   
+  // Loading state guards to prevent duplicate concurrent requests
+  private isInterstitialLoading = false;
+  private isRewardedLoading = false;
+  private isRewardedInterstitialLoading = false;
+
+  // Retry tracking with exponential backoff & max retry limits
+  private interstitialRetryCount = 0;
+  private rewardedRetryCount = 0;
+  private rewardedInterstitialRetryCount = 0;
+  private readonly maxAutoRetries = 3;
+  private readonly baseRetryDelayMs = 25 * 1000; // 25s, 50s, 100s
+
   private appStartedAt = Date.now();
   private lastFullScreenAdShownAt = 0; // Tracks both Interstitial + RewardedInterstitial
   private interstitialShowsThisSession = 0;
@@ -48,17 +60,33 @@ class AdService {
     unsubscribers.length = 0;
   }
 
+  private getBackoffDelay(retryCount: number): number {
+    return this.baseRetryDelayMs * Math.pow(2, Math.max(0, retryCount - 1));
+  }
+
   // ─── Interstitial ──────────────────────────────────────────────────────────
-  public loadInterstitial() {
+  public loadInterstitial(force: boolean = false) {
+    if (this.interstitial?.loaded && !force) {
+      return; // Already loaded and ready
+    }
+    if (this.isInterstitialLoading) {
+      return; // Already in flight
+    }
+
     this.clearUnsubscribers(this.interstitialUnsubscribers);
     if (this.interstitialRetryTimeout) {
       clearTimeout(this.interstitialRetryTimeout);
       this.interstitialRetryTimeout = null;
     }
 
+    if (force) {
+      this.interstitialRetryCount = 0;
+    }
+
+    this.isInterstitialLoading = true;
     analytics.trackEvent({
       eventName: 'ad_request',
-      metadata: { format: 'interstitial', unitId: interstitialAdUnitId }
+      metadata: { format: 'interstitial', unitId: interstitialAdUnitId, retryCount: this.interstitialRetryCount }
     });
 
     this.interstitial = InterstitialAd.createForAdRequest(interstitialAdUnitId, {
@@ -66,6 +94,8 @@ class AdService {
     });
 
     const unsubLoaded = this.interstitial.addAdEventListener(AdEventType.LOADED, () => {
+      this.isInterstitialLoading = false;
+      this.interstitialRetryCount = 0; // Reset retries on success
       console.log('AdService: Interstitial Ad loaded.');
       analytics.trackEvent({
         eventName: 'ad_load_success',
@@ -74,23 +104,32 @@ class AdService {
     });
 
     const unsubClosed = this.interstitial.addAdEventListener(AdEventType.CLOSED, () => {
+      this.isInterstitialLoading = false;
       console.log('AdService: Interstitial Ad closed.');
       analytics.trackEvent({
         eventName: 'ad_dismissed',
         metadata: { format: 'interstitial' }
       });
-      // Preload next ad after a brief delay
-      setTimeout(() => this.loadInterstitial(), 2000);
+      // Preload next ad after 5s delay without spamming
+      setTimeout(() => this.loadInterstitial(), 5000);
     });
 
     const unsubError = this.interstitial.addAdEventListener(AdEventType.ERROR, (error) => {
-      console.log('AdService: Interstitial Ad failed to load: ', error);
+      this.isInterstitialLoading = false;
+      this.interstitialRetryCount += 1;
+      console.log(`AdService: Interstitial Ad failed to load (attempt ${this.interstitialRetryCount}):`, error);
       analytics.trackEvent({
         eventName: 'ad_load_failed',
-        metadata: { format: 'interstitial', error: String(error) }
+        metadata: { format: 'interstitial', error: String(error), retryCount: this.interstitialRetryCount }
       });
-      // Auto-retry with backoff (15s)
-      this.interstitialRetryTimeout = setTimeout(() => this.loadInterstitial(), 15000);
+
+      // Auto-retry with backoff only if under max retries
+      if (this.interstitialRetryCount <= this.maxAutoRetries) {
+        const delay = this.getBackoffDelay(this.interstitialRetryCount);
+        this.interstitialRetryTimeout = setTimeout(() => this.loadInterstitial(), delay);
+      } else {
+        console.log('AdService: Interstitial Ad max retries reached. Stopping auto-retry.');
+      }
     });
 
     this.interstitialUnsubscribers.push(unsubLoaded, unsubClosed, unsubError);
@@ -131,7 +170,7 @@ class AdService {
       metadata: { format: 'interstitial', reason: 'not_loaded' }
     });
     console.log('AdService: Interstitial ad not loaded yet.');
-    this.loadInterstitial();
+    this.loadInterstitial(true);
     return false;
   }
 
@@ -185,16 +224,28 @@ class AdService {
   }
 
   // ─── Rewarded ─────────────────────────────────────────────────────────────
-  public loadRewarded() {
+  public loadRewarded(force: boolean = false) {
+    if (this.rewarded?.loaded && !force) {
+      return; // Already loaded and ready
+    }
+    if (this.isRewardedLoading) {
+      return; // Already in flight
+    }
+
     this.clearUnsubscribers(this.rewardedUnsubscribers);
     if (this.rewardedRetryTimeout) {
       clearTimeout(this.rewardedRetryTimeout);
       this.rewardedRetryTimeout = null;
     }
 
+    if (force) {
+      this.rewardedRetryCount = 0;
+    }
+
+    this.isRewardedLoading = true;
     analytics.trackEvent({
       eventName: 'ad_request',
-      metadata: { format: 'rewarded', unitId: rewardedAdUnitId }
+      metadata: { format: 'rewarded', unitId: rewardedAdUnitId, retryCount: this.rewardedRetryCount }
     });
 
     this.rewarded = RewardedAd.createForAdRequest(rewardedAdUnitId, {
@@ -202,6 +253,8 @@ class AdService {
     });
 
     const unsubLoaded = this.rewarded.addAdEventListener(RewardedAdEventType.LOADED, () => {
+      this.isRewardedLoading = false;
+      this.rewardedRetryCount = 0;
       console.log('AdService: Rewarded Ad loaded.');
       analytics.trackEvent({
         eventName: 'ad_load_success',
@@ -210,21 +263,30 @@ class AdService {
     });
 
     const unsubClosed = this.rewarded.addAdEventListener(AdEventType.CLOSED, () => {
+      this.isRewardedLoading = false;
       console.log('AdService: Rewarded Ad closed.');
       analytics.trackEvent({
         eventName: 'ad_dismissed',
         metadata: { format: 'rewarded' }
       });
-      setTimeout(() => this.loadRewarded(), 2000);
+      setTimeout(() => this.loadRewarded(), 5000);
     });
 
     const unsubError = this.rewarded.addAdEventListener(AdEventType.ERROR, (error) => {
-      console.log('AdService: Rewarded Ad failed to load: ', error);
+      this.isRewardedLoading = false;
+      this.rewardedRetryCount += 1;
+      console.log(`AdService: Rewarded Ad failed to load (attempt ${this.rewardedRetryCount}):`, error);
       analytics.trackEvent({
         eventName: 'ad_load_failed',
-        metadata: { format: 'rewarded', error: String(error) }
+        metadata: { format: 'rewarded', error: String(error), retryCount: this.rewardedRetryCount }
       });
-      this.rewardedRetryTimeout = setTimeout(() => this.loadRewarded(), 15000);
+
+      if (this.rewardedRetryCount <= this.maxAutoRetries) {
+        const delay = this.getBackoffDelay(this.rewardedRetryCount);
+        this.rewardedRetryTimeout = setTimeout(() => this.loadRewarded(), delay);
+      } else {
+        console.log('AdService: Rewarded Ad max retries reached. Stopping auto-retry.');
+      }
     });
 
     this.rewardedUnsubscribers.push(unsubLoaded, unsubClosed, unsubError);
@@ -276,21 +338,33 @@ class AdService {
       metadata: { format: 'rewarded', reason: 'not_loaded' }
     });
     console.log('AdService: Rewarded ad not loaded yet.');
-    this.loadRewarded();
+    this.loadRewarded(true); // User explicitly triggered an ad, force retry
     return false;
   }
 
   // ─── Rewarded Interstitial ────────────────────────────────────────────────
-  public loadRewardedInterstitial() {
+  public loadRewardedInterstitial(force: boolean = false) {
+    if (this.rewardedInterstitial?.loaded && !force) {
+      return; // Already loaded and ready
+    }
+    if (this.isRewardedInterstitialLoading) {
+      return; // Already in flight
+    }
+
     this.clearUnsubscribers(this.rewardedInterstitialUnsubscribers);
     if (this.rewardedInterstitialRetryTimeout) {
       clearTimeout(this.rewardedInterstitialRetryTimeout);
       this.rewardedInterstitialRetryTimeout = null;
     }
 
+    if (force) {
+      this.rewardedInterstitialRetryCount = 0;
+    }
+
+    this.isRewardedInterstitialLoading = true;
     analytics.trackEvent({
       eventName: 'ad_request',
-      metadata: { format: 'rewarded_interstitial', unitId: rewardedInterstitialAdUnitId }
+      metadata: { format: 'rewarded_interstitial', unitId: rewardedInterstitialAdUnitId, retryCount: this.rewardedInterstitialRetryCount }
     });
 
     this.rewardedInterstitial = RewardedInterstitialAd.createForAdRequest(rewardedInterstitialAdUnitId, {
@@ -298,6 +372,8 @@ class AdService {
     });
 
     const unsubLoaded = this.rewardedInterstitial.addAdEventListener(RewardedAdEventType.LOADED, () => {
+      this.isRewardedInterstitialLoading = false;
+      this.rewardedInterstitialRetryCount = 0;
       console.log('AdService: Rewarded Interstitial Ad loaded.');
       analytics.trackEvent({
         eventName: 'ad_load_success',
@@ -306,21 +382,30 @@ class AdService {
     });
 
     const unsubClosed = this.rewardedInterstitial.addAdEventListener(AdEventType.CLOSED, () => {
+      this.isRewardedInterstitialLoading = false;
       console.log('AdService: Rewarded Interstitial Ad closed.');
       analytics.trackEvent({
         eventName: 'ad_dismissed',
         metadata: { format: 'rewarded_interstitial' }
       });
-      setTimeout(() => this.loadRewardedInterstitial(), 2000);
+      setTimeout(() => this.loadRewardedInterstitial(), 5000);
     });
 
     const unsubError = this.rewardedInterstitial.addAdEventListener(AdEventType.ERROR, (error) => {
-      console.log('AdService: Rewarded Interstitial Ad failed to load: ', error);
+      this.isRewardedInterstitialLoading = false;
+      this.rewardedInterstitialRetryCount += 1;
+      console.log(`AdService: Rewarded Interstitial Ad failed to load (attempt ${this.rewardedInterstitialRetryCount}):`, error);
       analytics.trackEvent({
         eventName: 'ad_load_failed',
-        metadata: { format: 'rewarded_interstitial', error: String(error) }
+        metadata: { format: 'rewarded_interstitial', error: String(error), retryCount: this.rewardedInterstitialRetryCount }
       });
-      this.rewardedInterstitialRetryTimeout = setTimeout(() => this.loadRewardedInterstitial(), 15000);
+
+      if (this.rewardedInterstitialRetryCount <= this.maxAutoRetries) {
+        const delay = this.getBackoffDelay(this.rewardedInterstitialRetryCount);
+        this.rewardedInterstitialRetryTimeout = setTimeout(() => this.loadRewardedInterstitial(), delay);
+      } else {
+        console.log('AdService: Rewarded Interstitial Ad max retries reached. Stopping auto-retry.');
+      }
     });
 
     this.rewardedInterstitialUnsubscribers.push(unsubLoaded, unsubClosed, unsubError);
@@ -373,7 +458,7 @@ class AdService {
       metadata: { format: 'rewarded_interstitial', reason: 'not_loaded' }
     });
     console.log('AdService: Rewarded Interstitial ad not loaded yet.');
-    this.loadRewardedInterstitial();
+    this.loadRewardedInterstitial(true);
     return false;
   }
 

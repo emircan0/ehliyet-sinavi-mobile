@@ -162,16 +162,20 @@ export const fetchQuestionsByCategory = async (category: string, userId?: string
     }
 };
 
-export const fetchQuickPracticeQuestions = async (userId: string) => {
+export const fetchQuickPracticeQuestions = async (userId?: string) => {
     try {
-        // Kullanıcının daha önce doğru cevapladığı soru ID'lerini bul
-        const { data: correctAnswers } = await supabase
-            .from('user_answers')
-            .select('question_id')
-            .eq('user_id', userId)
-            .eq('is_correct', true);
+        let correctIds = new Set<string>();
+        
+        // Kullanıcı giriş yapmışsa daha önce doğru cevapladığı soru ID'lerini bul
+        if (userId) {
+            const { data: correctAnswers } = await supabase
+                .from('user_answers')
+                .select('question_id')
+                .eq('user_id', userId)
+                .eq('is_correct', true);
 
-        const correctIds = new Set(correctAnswers?.map(a => a.question_id) || []);
+            correctIds = new Set(correctAnswers?.map(a => a.question_id) || []);
+        }
 
         const { data: allQuestions, error } = await supabase
             .from('questions')
@@ -751,11 +755,12 @@ export const fetchAdvancedMasteryData = async (userId: string) => {
 };
 
 // Yanlış yapılan soruları çeker
-export const fetchMistakeQuestions = async (userId: string, filterIds?: string[]) => {
+export const fetchMistakeQuestions = async (userId?: string, filterIds?: string[]) => {
     try {
         let questionIds = filterIds;
 
         if (!questionIds || questionIds.length === 0) {
+            if (!userId) return [];
             const { data: wrongAnswers, error: wrongError } = await supabase
                 .from('user_answers')
                 .select('question_id')

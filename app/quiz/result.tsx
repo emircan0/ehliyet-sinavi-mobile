@@ -22,6 +22,7 @@ import { useSubscriptionStore } from '../../src/store/useSubscriptionStore';
 import { adService } from '../../src/services/adService';
 import { useQuizStore } from '../../src/store/useQuizStore';
 import { usePremiumAccess } from '../../src/hooks/usePremiumAccess';
+import { useAuth } from '../../src/hooks/useAuth';
 import { analytics } from '../../src/services/analytics';
 
 const { width, height } = Dimensions.get('window');
@@ -138,6 +139,7 @@ export default function QuizResultScreen() {
     const mistakesUnlocked = useQuizStore(state => state.mistakesUnlocked);
     const unlockMistakes = useQuizStore(state => state.unlockMistakes);
     const { checkAccess } = usePremiumAccess();
+    const { user } = useAuth();
     
     const [isLoading, setIsLoading] = useState(true);
     const [result, setResult] = useState<QuizResult | null>(null);
@@ -377,6 +379,23 @@ export default function QuizResultScreen() {
                         <Text style={s.legendTxt}><Text style={{ color: '#94a3b8' }}>●</Text> Boş</Text>
                     </View>
                 </View>
+
+                {/* ─ Misafir Kullanıcı İçin Kayıt Teşviki ─ */}
+                {!user && (
+                    <TouchableOpacity
+                        onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            router.push('/auth/login');
+                        }}
+                        style={[s.guestBanner, { marginTop: vg }]}
+                        activeOpacity={0.85}
+                    >
+                        <Sparkles size={16} color="#4f46e5" style={{ marginRight: 6 }} />
+                        <Text style={s.guestBannerTxt}>
+                            İlerlemeni kaydetmek için <Text style={s.guestBannerBold}>ücretsiz hesabını bağla →</Text>
+                        </Text>
+                    </TouchableOpacity>
+                )}
 
                 {/* ─ Butonlar ─ */}
                 <View style={[s.btns, { marginTop: 'auto', gap: isSmall ? 8 : 10, paddingBottom: isSmall ? 12 : 20 }]}>
@@ -631,5 +650,25 @@ const s = StyleSheet.create({
         fontSize: 15,
         fontWeight: '700',
         letterSpacing: 0.2,
+    },
+    guestBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#eef2ff',
+        borderWidth: 1,
+        borderColor: '#c7d2fe',
+        borderRadius: 14,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+    },
+    guestBannerTxt: {
+        fontSize: 12,
+        color: '#4338ca',
+        fontWeight: '500',
+    },
+    guestBannerBold: {
+        fontWeight: '700',
+        textDecorationLine: 'underline',
     },
 });

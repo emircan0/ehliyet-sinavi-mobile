@@ -9,7 +9,7 @@ export function useQuiz() {
     const startTime = useRef(Date.now());
     const sessionId = useRef(Math.random().toString(36).substring(2, 15) + Date.now().toString(36));
 
-    const startNewQuiz = useCallback(async (userId: string) => {
+    const startNewQuiz = useCallback(async (userId?: string) => {
         try {
             setLoading(true);
             setError(null);

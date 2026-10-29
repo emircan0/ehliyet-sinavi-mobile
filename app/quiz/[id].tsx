@@ -188,27 +188,27 @@ export default function QuizScreen() {
                             eventName: 'daily_challenge_started',
                             metadata: { question_count: data?.length || 0 }
                         });
-                    } else if (idString === 'quick' && user) {
-                        data = await fetchQuickPracticeQuestions(user.id);
-                    } else if (idString === 'mistakes' && user) {
+                    } else if (idString === 'quick') {
+                        data = await fetchQuickPracticeQuestions(user?.id);
+                    } else if (idString === 'mistakes') {
                         if (fromResult === 'true') {
                             try {
                                 const stored = await AsyncStorage.getItem('@last_exam_mistakes');
                                 if (stored) {
                                     const parsedIds = JSON.parse(stored);
                                     if (Array.isArray(parsedIds) && parsedIds.length > 0) {
-                                        data = await fetchMistakeQuestions(user.id, parsedIds);
+                                        data = await fetchMistakeQuestions(user?.id, parsedIds);
                                     } else {
-                                        data = await fetchMistakeQuestions(user.id);
+                                        data = await fetchMistakeQuestions(user?.id);
                                     }
                                 } else {
-                                    data = await fetchMistakeQuestions(user.id);
+                                    data = await fetchMistakeQuestions(user?.id);
                                 }
                             } catch (e) {
-                                data = await fetchMistakeQuestions(user.id);
+                                data = await fetchMistakeQuestions(user?.id);
                             }
                         } else {
-                            data = await fetchMistakeQuestions(user.id);
+                            data = await fetchMistakeQuestions(user?.id);
                         }
                     } else if (idString === 'favorites' && user) {
                         data = await fetchFavoriteQuestions(user.id);
@@ -635,54 +635,77 @@ export default function QuizScreen() {
                     })}
                 </View>
 
-                {hasAnswered && currentQuestion.explanation && (
-                    (selectedAnswers[currentIndex]?.isCorrect || isPremium || unlockedExplanationIds.includes(currentQuestion.id)) ? (
-                        <View className="m-6 p-6 rounded-[32px] bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/50">
-                            <View className="flex-row items-center justify-between mb-3">
-                                <View className="flex-row items-center">
-                                    <Sparkles size={18} color="#2563eb" />
-                                    <Text className="ml-2 font-black text-blue-900 dark:text-blue-400">AI Koç Çözüm Analizi</Text>
-                                </View>
-                                {isPremium && (
-                                    <View className="bg-amber-100 dark:bg-amber-900/40 px-2.5 py-1 rounded-full">
-                                        <Text className="text-[10px] font-black text-amber-700 dark:text-amber-300">PRO VIP</Text>
+                {hasAnswered && (
+                    currentQuestion.explanation ? (
+                        (selectedAnswers[currentIndex]?.isCorrect || isPremium || unlockedExplanationIds.includes(currentQuestion.id)) ? (
+                            <View className="m-6 p-6 rounded-[32px] bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/50">
+                                <View className="flex-row items-center justify-between mb-3">
+                                    <View className="flex-row items-center">
+                                        <Sparkles size={18} color="#2563eb" />
+                                        <Text className="ml-2 font-black text-blue-900 dark:text-blue-400">AI Koç Çözüm Analizi</Text>
                                     </View>
-                                )}
-                            </View>
-                            <Text className="text-slate-600 dark:text-slate-300 leading-6">{currentQuestion.explanation}</Text>
-                        </View>
-                    ) : (
-                        <View className="m-6 p-5 rounded-[28px] bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-sm">
-                            <View className="flex-row items-center mb-2">
-                                <View className="w-7 h-7 rounded-full bg-rose-100 dark:bg-rose-950 items-center justify-center mr-2.5">
-                                    <Text className="text-xs">💡</Text>
+                                    {isPremium && (
+                                        <View className="bg-amber-100 dark:bg-amber-900/40 px-2.5 py-1 rounded-full">
+                                            <Text className="text-[10px] font-black text-amber-700 dark:text-amber-300">PRO VIP</Text>
+                                        </View>
+                                    )}
                                 </View>
-                                <Text className="font-black text-slate-900 dark:text-white text-base">
-                                    Neden Yanlış Yaptın?
+                                <Text className="text-slate-600 dark:text-slate-300 leading-6">{currentQuestion.explanation}</Text>
+                            </View>
+                        ) : (
+                            <View className="m-6 p-5 rounded-[28px] bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-sm">
+                                <View className="flex-row items-center mb-2">
+                                    <View className="w-7 h-7 rounded-full bg-rose-100 dark:bg-rose-950 items-center justify-center mr-2.5">
+                                        <Text className="text-xs">💡</Text>
+                                    </View>
+                                    <Text className="font-black text-slate-900 dark:text-white text-base">
+                                        Neden Yanlış Yaptın?
+                                    </Text>
+                                </View>
+                                <Text className="text-slate-500 dark:text-slate-400 text-xs leading-5 mb-4">
+                                    Bu sorunun detaylı mantığını ve doğru cevabın püf noktasını AI Koç ile hemen öğren.
                                 </Text>
+                                <View className="flex-row gap-2.5">
+                                    <TouchableOpacity
+                                        onPress={handleUnlockExplanation}
+                                        activeOpacity={0.8}
+                                        className="flex-1 flex-row items-center justify-center bg-blue-600 active:bg-blue-700 py-3 px-3 rounded-xl"
+                                    >
+                                        <Text className="text-white text-xs font-black mr-1">🎁 Reklam İzle</Text>
+                                        <Text className="text-blue-100 text-[11px] font-semibold">(Analizi Aç)</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        onPress={() => purchaseService.presentPaywall()}
+                                        activeOpacity={0.8}
+                                        className="flex-row items-center justify-center bg-amber-500 active:bg-amber-600 py-3 px-3 rounded-xl"
+                                    >
+                                        <Sparkles size={14} color="#ffffff" style={{ marginRight: 4 }} />
+                                        <Text className="text-white text-xs font-black">Sınırsız VIP</Text>
+                                    </TouchableOpacity>
+                                </View>
                             </View>
-                            <Text className="text-slate-500 dark:text-slate-400 text-xs leading-5 mb-4">
-                                Bu sorunun detaylı mantığını ve doğru cevabın püf noktasını AI Koç ile hemen öğren.
-                            </Text>
-                            <View className="flex-row gap-2.5">
+                        )
+                    ) : (
+                        !selectedAnswers[currentIndex]?.isCorrect && (
+                            <View className="m-6 p-5 rounded-[28px] bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/40">
+                                <View className="flex-row items-center mb-2">
+                                    <Sparkles size={16} color="#6366f1" />
+                                    <Text className="ml-2 font-bold text-indigo-900 dark:text-indigo-300 text-sm">
+                                        AI Hoca'ya Sor
+                                    </Text>
+                                </View>
+                                <Text className="text-slate-600 dark:text-slate-400 text-xs leading-5 mb-3">
+                                    Bu sorunun konusunu tam kavrayamadıysan AI Koç ile sohbet ederek püf noktalarını öğrenebilirsin.
+                                </Text>
                                 <TouchableOpacity
-                                    onPress={handleUnlockExplanation}
-                                    activeOpacity={0.8}
-                                    className="flex-1 flex-row items-center justify-center bg-blue-600 active:bg-blue-700 py-3 px-3 rounded-xl"
+                                    onPress={() => router.push('/(tabs)/ai-tutor')}
+                                    className="self-start bg-indigo-600 px-4 py-2 rounded-xl flex-row items-center"
                                 >
-                                    <Text className="text-white text-xs font-black mr-1">🎁 Reklam İzle</Text>
-                                    <Text className="text-blue-100 text-[11px] font-semibold">(Analizi Aç)</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={() => router.push('/paywall')}
-                                    activeOpacity={0.8}
-                                    className="flex-row items-center justify-center bg-amber-500 active:bg-amber-600 py-3 px-3 rounded-xl"
-                                >
-                                    <Sparkles size={14} color="#ffffff" style={{ marginRight: 4 }} />
-                                    <Text className="text-white text-xs font-black">Sınırsız VIP</Text>
+                                    <Text className="text-white text-xs font-bold mr-1">AI Koç'u Aç</Text>
+                                    <ChevronRight size={14} color="#ffffff" />
                                 </TouchableOpacity>
                             </View>
-                        </View>
+                        )
                     )
                 )}
             </ScrollView>

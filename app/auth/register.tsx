@@ -20,16 +20,14 @@ import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuthStore } from '../../src/store/useAuthStore';
 import Svg, { Path } from 'react-native-svg';
 import Constants from 'expo-constants';
 import { GoogleAuth } from '../../src/api/google-auth';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 
-GoogleAuth.configure(
-    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '',
-    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || ''
-);
+GoogleAuth.configure();
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -276,7 +274,7 @@ export default function RegisterScreen() {
             if (error?.code !== statusCodes.SIGN_IN_CANCELLED) {
                 Alert.alert(
                     'Google Girişi Hatası',
-                    error?.message || 'Giriş yapılamadı. Google OAuth istemci ayarlarını ve cihaz yapılandırmasını kontrol edin.'
+                    GoogleAuth.getHumanReadableError(error)
                 );
             }
         } finally {
@@ -315,7 +313,7 @@ export default function RegisterScreen() {
                                 {/* Atla Butonu (Guest) */}
                                 <TouchableOpacity
                                     onPress={async () => {
-                                        await AsyncStorage.setItem('is_guest', 'true');
+                                        await useAuthStore.getState().setGuest(true);
                                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                                         router.replace('/');
                                     }}

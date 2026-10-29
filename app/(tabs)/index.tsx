@@ -6,7 +6,7 @@ import {
     Play, Car, Heart, ShieldAlert, GraduationCap,
     Bell, ChevronRight, Sparkles, Zap,
     X, CheckCircle2, Award, Clock, Info, Timer, Crown,
-    BrainCircuit, XCircle, Star, BookOpen, TrendingUp, Trophy
+    BrainCircuit, XCircle, Star, BookOpen, TrendingUp, Trophy, Target
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { ScreenLayout } from '../../src/components/ScreenLayout';
@@ -483,36 +483,48 @@ export default function Home() {
                     </TouchableOpacity>
                 </View>
 
-                {/* --- ANA AKSİYONLAR --- */}
-                {/* 1. HERO CARD: Hızlı Antrenman */}
-                <View className="px-6 mb-4">
+                {/* --- ANA AKSİYONLAR (%70 Tercih Edilen İkili: Hızlı Pratik & Hata Tekrarı) --- */}
+                <View className="px-6 mb-4 flex-row gap-3">
+                    {/* 1. Hızlı Pratik */}
                     <TouchableOpacity
                         activeOpacity={0.8}
                         onPress={() => router.push('/quiz/quick' as any)}
-                        className="bg-blue-600 dark:bg-slate-900 rounded-[28px] p-6 relative overflow-hidden shadow-xl shadow-blue-600/20 border border-blue-500/50 dark:border-slate-800"
+                        className="flex-1 bg-blue-600 dark:bg-slate-900 rounded-[24px] p-4 relative overflow-hidden shadow-lg shadow-blue-600/20 border border-blue-500/50 dark:border-slate-800 justify-between min-h-[160px]"
                     >
-                        {/* Arka plan deseni / ikonu */}
-                        <View className="absolute right-[-10] bottom-[-20] opacity-10 rotate-12">
-                            <Zap size={150} color="#ffffff" />
+                        <View className="absolute right-[-10] bottom-[-15] opacity-10">
+                            <Zap size={95} color="#ffffff" />
                         </View>
-                        
-                        <View className="relative z-10 flex-row justify-between items-start">
-                            <View className="flex-1">
-                                <View className="bg-white/20 dark:bg-blue-500/20 self-start px-2.5 py-1 rounded-lg mb-4 border border-white/20 dark:border-blue-400/30">
-                                    <Text className="text-white dark:text-blue-300 text-[10px] font-bold tracking-wider uppercase">Hızlı Pratik</Text>
-                                </View>
+                        <View className="bg-white/20 dark:bg-blue-500/20 self-start px-2 py-0.5 rounded-md border border-white/20">
+                            <Text className="text-white dark:text-blue-300 text-[10px] font-bold tracking-wider uppercase">⚡ Hızlı Test</Text>
+                        </View>
+                        <View>
+                            <Text className="text-white text-[19px] font-bold leading-tight mb-0.5">10 Soru</Text>
+                            <Text className="text-blue-100/80 dark:text-slate-400 text-[11px] leading-tight mb-2.5">Pratik yap, hazır kal</Text>
+                            <View className="flex-row items-center">
+                                <Text className="text-white font-semibold text-[12px] mr-1">Başla</Text>
+                                <ChevronRight size={13} color="#ffffff" />
+                            </View>
+                        </View>
+                    </TouchableOpacity>
 
-                                <Text className="text-white text-[23px] font-bold mb-1">
-                                    10 Soru Çöz
-                                </Text>
-                                <Text className="text-blue-100/85 dark:text-slate-400 text-[13px] font-normal mb-5 leading-5 pr-4">
-                                    Zaman kaybetmeden hemen başla.
-                                </Text>
-
-                                <View className="bg-white dark:bg-blue-600 self-start px-4 py-2.5 rounded-xl flex-row items-center shadow-sm">
-                                    <Text className="text-blue-700 dark:text-white font-semibold text-[13.5px] mr-2">Hemen Başla</Text>
-                                    <ChevronRight size={16} color={isDarkMode ? "#ffffff" : "#1d4ed8"} />
-                                </View>
+                    {/* 2. Hata Tekrarı */}
+                    <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={handleMistakes}
+                        className="flex-1 bg-rose-500 dark:bg-slate-900 rounded-[24px] p-4 relative overflow-hidden shadow-lg shadow-rose-500/20 border border-rose-400/50 dark:border-slate-800 justify-between min-h-[160px]"
+                    >
+                        <View className="absolute right-[-10] bottom-[-15] opacity-10">
+                            <Target size={95} color="#ffffff" />
+                        </View>
+                        <View className="bg-white/20 dark:bg-rose-500/20 self-start px-2 py-0.5 rounded-md border border-white/20">
+                            <Text className="text-white dark:text-rose-300 text-[10px] font-bold tracking-wider uppercase">🎯 Hata Tekrarı</Text>
+                        </View>
+                        <View>
+                            <Text className="text-white text-[19px] font-bold leading-tight mb-0.5">Yanlışlarım</Text>
+                            <Text className="text-rose-100/80 dark:text-slate-400 text-[11px] leading-tight mb-2.5">Hatalarını pekiştir</Text>
+                            <View className="flex-row items-center">
+                                <Text className="text-white font-semibold text-[12px] mr-1">Temizle</Text>
+                                <ChevronRight size={13} color="#ffffff" />
                             </View>
                         </View>
                     </TouchableOpacity>

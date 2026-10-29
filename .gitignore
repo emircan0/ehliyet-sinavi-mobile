@@ -45,3 +45,5 @@ data/import/*.json
 !/ios/ci_scripts
 /android
 build.log
+gorseller/
+assets/*kopyas*
