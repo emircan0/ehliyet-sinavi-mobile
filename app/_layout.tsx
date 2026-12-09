@@ -30,6 +30,9 @@ import { activityTracker } from "../src/services/activity-tracker";
 export default function RootLayout() {
     // 1. Global Hooks & Store Access
     const addNotification = useNotificationStore(state => state.addNotification);
+    const syncNotificationsFromServer = useNotificationStore(state => state.syncFromServer);
+    const upsertServerNotification = useNotificationStore(state => state.upsertServerNotification);
+    const markCampaignAsRead = useNotificationStore(state => state.markCampaignAsRead);
     const { isDarkMode, setColorScheme } = useThemeMode();
     const theme = useSettingsStore(state => state.theme);
     const hasSettingsHydrated = useSettingsStore(state => state.hasHydrated);
@@ -207,6 +210,42 @@ export default function RootLayout() {
         }
     }, [authLoading, user, isGuest, segments]);
 
+    // 2.6 Server In-App Notifications Sync & Realtime Listener
+    useEffect(() => {
+        if (!user?.id) return;
+
+        syncNotificationsFromServer(user.id);
+
+        const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+            if (nextState === 'active') {
+                syncNotificationsFromServer(user.id);
+            }
+        });
+
+        const channel = supabase
+            .channel(`user-notifications-${user.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'user_notifications',
+                    filter: `user_id=eq.${user.id}`,
+                },
+                (payload) => {
+                    if (payload.new && typeof payload.new === 'object') {
+                        upsertServerNotification(payload.new as any);
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            appStateSub.remove();
+            supabase.removeChannel(channel);
+        };
+    }, [user?.id, syncNotificationsFromServer, upsertServerNotification]);
+
     // 3. Notification Listeners 
     useEffect(() => {
         let isMounted = true;
@@ -223,31 +262,51 @@ export default function RootLayout() {
         const receivedSubscription = Notifications.addNotificationReceivedListener((notification: Notification) => {
             if (isMounted) {
                 const content = notification.request.content;
+                const campaignId = typeof content.data?.campaign_id === 'string' ? content.data.campaign_id : undefined;
                 addNotification({
                     title: content.title || 'Yeni Bildirim',
                     message: content.body || '',
                     type: (content.data?.type as any) || 'info',
+                    campaignId,
+                    source: campaignId ? 'server' : 'local',
                     data: content.data,
                 });
             }
         });
 
-        // Bildirime tıklandığında hem içi listeye kaydet hem de sayfaya yönlendir
+        // Bildirime tıklandığında hem içi listeye kaydet, okundu işaretle hem de sayfaya yönlendir
         const responseSubscription = Notifications.addNotificationResponseReceivedListener((response: NotificationResponse) => {
             const content = response.notification.request.content;
+            const data = content.data;
+            const campaignId = typeof data?.campaign_id === 'string' ? data.campaign_id : undefined;
+            const activeUserId = useAuthStore.getState().user?.id;
+
             if (isMounted) {
                 addNotification({
                     title: content.title || 'Yeni Bildirim',
                     message: content.body || '',
-                    type: (content.data?.type as any) || 'info',
-                    data: content.data,
+                    type: (data?.type as any) || 'info',
+                    campaignId,
+                    source: campaignId ? 'server' : 'local',
+                    isRead: true,
+                    data,
                 });
+                if (campaignId && activeUserId) {
+                    markCampaignAsRead(activeUserId, campaignId);
+                }
             }
-            const data = content.data;
-            if (data?.route && typeof data.route === 'string') {
-                router.push(data.route as any);
-            } else if (data?.url && typeof data.url === 'string') {
-                router.push(data.url as any);
+
+            const targetPath =
+                typeof data?.route === 'string'
+                    ? data.route
+                    : typeof data?.url === 'string'
+                        ? data.url
+                        : null;
+
+            if (targetPath && targetPath.startsWith('/')) {
+                setTimeout(() => {
+                    router.push(targetPath as any);
+                }, 150);
             }
         });
 
@@ -256,10 +315,13 @@ export default function RootLayout() {
             if (!isMounted || !Array.isArray(presented)) return;
             presented.forEach((notif) => {
                 const content = notif.request.content;
+                const campaignId = typeof content.data?.campaign_id === 'string' ? content.data.campaign_id : undefined;
                 addNotification({
                     title: content.title || 'Yeni Bildirim',
                     message: content.body || '',
                     type: (content.data?.type as any) || 'info',
+                    campaignId,
+                    source: campaignId ? 'server' : 'local',
                     data: content.data,
                 });
             });

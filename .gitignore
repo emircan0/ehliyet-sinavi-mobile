@@ -47,3 +47,4 @@ data/import/*.json
 build.log
 gorseller/
 assets/*kopyas*
+supabase/.temp/

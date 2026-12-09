@@ -41,8 +41,20 @@ import {
   UserCheck,
   MousePointerClick,
   RefreshCw,
-  Trophy
+  Trophy,
+  Bell,
+  Menu,
+  Command,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Power,
+  Send
 } from 'lucide-react';
+import { NotificationsManager, type NotificationPresetDraft } from './components/NotificationsManager';
+import { UsersManager } from './components/UsersManager';
 
 interface Exam {
   id: string;
@@ -210,17 +222,52 @@ function MetricCard({
   );
 }
 
+type AdminTab = 'analytics' | 'users' | 'exams' | 'pool' | 'reported' | 'notifications' | 'leaderboard' | 'settings';
+
+const TAB_LABELS: Record<AdminTab, string> = {
+  analytics: 'Dashboard',
+  users: 'Kullanıcılar & Premium',
+  exams: 'Sınav Denemeleri',
+  pool: 'Soru Havuzu',
+  reported: 'Raporlanan Sorular',
+  notifications: 'Bildirim Merkezi',
+  leaderboard: 'Liderlik Tablosu',
+  settings: 'Ayarlar',
+};
+
+const POOL_PAGE_SIZE = 25;
+
 function App() {
-  const [activeTab, setActiveTab] = useState<'exams' | 'pool' | 'analytics' | 'reported' | 'settings' | 'leaderboard'>('analytics');
+  const [activeTab, setActiveTabState] = useState<AdminTab>(() => {
+    const saved = localStorage.getItem('ehliyet_admin_active_tab') as AdminTab | null;
+    if (saved && saved in TAB_LABELS) return saved;
+    return 'analytics';
+  });
+
+  const setActiveTab = useCallback((tab: AdminTab) => {
+    setActiveTabState(tab);
+    localStorage.setItem('ehliyet_admin_active_tab', tab);
+    setSidebarOpen(false);
+  }, []);
+
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [pendingReportsCount, setPendingReportsCount] = useState(0);
+  const [scheduledNotifCount, setScheduledNotifCount] = useState(0);
+  const [notificationPreset, setNotificationPreset] = useState<NotificationPresetDraft | null>(null);
+
+  // Leaderboard states
   const [leaderboardType, setLeaderboardType] = useState<'success' | 'activity'>('success');
+  const [leaderboardMonthOffset, setLeaderboardMonthOffset] = useState<number>(0);
   const [leaderboardData, setLeaderboardData] = useState<any[]>([]);
   const [isLeaderboardLoading, setIsLeaderboardLoading] = useState(false);
 
-  const loadLeaderboard = async () => {
+  const loadLeaderboard = useCallback(async () => {
     setIsLeaderboardLoading(true);
     try {
       const fnName = leaderboardType === 'success' ? 'get_leaderboard_success_rate' : 'get_leaderboard_activity';
-      const { data, error } = await supabase.rpc(fnName, { month_offset: 0 });
+      const { data, error } = await supabase.rpc(fnName, { month_offset: leaderboardMonthOffset });
       if (error) throw error;
       setLeaderboardData(data || []);
     } catch(err: any) {
@@ -229,13 +276,60 @@ function App() {
     } finally {
       setIsLeaderboardLoading(false);
     }
-  };
+  }, [leaderboardType, leaderboardMonthOffset]);
 
   useEffect(() => {
     if (activeTab === 'leaderboard') {
       loadLeaderboard();
     }
-  }, [activeTab, leaderboardType]);
+  }, [activeTab, loadLeaderboard]);
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+        setCommandQuery('');
+      } else if (e.key === 'Escape') {
+        setShowCommandPalette(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Load lightweight sidebar badge counts
+  const loadSidebarBadges = useCallback(async () => {
+    try {
+      const [repRes, notifRes] = await Promise.all([
+        supabase.from('reported_questions').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('notification_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'scheduled'),
+      ]);
+      if (!repRes.error && typeof repRes.count === 'number') {
+        setPendingReportsCount(repRes.count);
+      }
+      if (!notifRes.error && typeof notifRes.count === 'number') {
+        setScheduledNotifCount(notifRes.count);
+      }
+    } catch {
+      // silent
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSidebarBadges();
+  }, [loadSidebarBadges, activeTab]);
+
+  // Exams search & filter
+  const [examSearch, setExamSearch] = useState('');
+  const [examStatusFilter, setExamStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [examDetailSearch, setExamDetailSearch] = useState('');
+
+  // Settings UX helpers
+  const [showServiceKey, setShowServiceKey] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionTestMsg, setConnectionTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exams, setExams] = useState<Exam[]>([]);
@@ -288,7 +382,10 @@ function App() {
   const [poolQuestions, setPoolQuestions] = useState<Question[]>([]);
   const [poolSearch, setPoolSearch] = useState('');
   const [poolCategory, setPoolCategory] = useState('All');
+  const [poolDifficulty, setPoolDifficulty] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
+  const [poolQualityFilter, setPoolQualityFilter] = useState<'all' | 'with_image' | 'no_image' | 'missing_explanation'>('all');
   const [poolExamFilter, setPoolExamFilter] = useState<'all' | 'no_exam' | 'has_exam'>('all');
+  const [poolPage, setPoolPage] = useState(1);
   
   // Modals
   const [showExamModal, setShowExamModal] = useState(false);
@@ -1142,7 +1239,7 @@ function App() {
   }, [activeTab, loadAnalyticsData]);
 
   // Fetch all exams
-  const loadExams = async () => {
+  const loadExams = useCallback(async () => {
     setLoading(true);
     try {
       const { data, error } = await supabase
@@ -1170,28 +1267,41 @@ function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [triggerAlert]);
 
-  // Fetch all questions for global pool
-  const loadPoolQuestions = async () => {
+  // Fetch all questions for global pool (paginated beyond Supabase 1000-row cap)
+  const loadPoolQuestions = useCallback(async () => {
+    setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('questions')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-
-      const questionsList = data || [];
+      const questionsList: any[] = [];
+      for (let page = 0; page < 50; page += 1) {
+        const { data, error } = await supabase
+          .from('questions')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(page * 1000, (page + 1) * 1000 - 1);
+        if (error) throw error;
+        const rows = data || [];
+        questionsList.push(...rows);
+        if (rows.length < 1000) break;
+      }
 
       // Fetch exam associations in memory to avoid schema cache relationship error
       const examJoinsMap: Record<string, { id: string; title: string }[]> = {};
       
-      // Fetch all exam joins to avoid HTTP 414 URI Too Long error on large pools
-      const { data: joinsData, error: joinsError } = await supabase
-        .from('exam_questions')
-        .select('question_id, exam_id');
+      const joinsData: any[] = [];
+      for (let page = 0; page < 50; page += 1) {
+        const { data, error } = await supabase
+          .from('exam_questions')
+          .select('question_id, exam_id')
+          .range(page * 1000, (page + 1) * 1000 - 1);
+        if (error) break;
+        const rows = data || [];
+        joinsData.push(...rows);
+        if (rows.length < 1000) break;
+      }
 
-      if (!joinsError && joinsData) {
+      if (joinsData.length > 0) {
         const examIds = Array.from(new Set(joinsData.map((j: any) => j.exam_id).filter(Boolean)));
         const examsMap: Record<string, { id: string; title: string }> = {};
 
@@ -1231,8 +1341,10 @@ function App() {
       setPoolQuestions(enrichedQuestions);
     } catch (err: any) {
       triggerAlert('error', `Soru havuzu yüklenirken hata: ${err.message}`);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [triggerAlert]);
 
   // Fetch all reported questions
   const loadReportedQuestions = async () => {
@@ -1485,6 +1597,22 @@ function App() {
       triggerAlert('error', `Sınav kaydedilirken hata: ${err.message}. RLS kurallarını kontrol edin.`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Quick Active/Passive toggle for Exam card
+  const handleToggleExamActive = async (exam: Exam) => {
+    try {
+      const nextActive = !exam.is_active;
+      const { error } = await supabase
+        .from('exams')
+        .update({ is_active: nextActive })
+        .eq('id', exam.id);
+      if (error) throw error;
+      setExams((prev) => prev.map((e) => (e.id === exam.id ? { ...e, is_active: nextActive } : e)));
+      triggerAlert('success', `"${exam.title}" ${nextActive ? 'aktif' : 'pasif'} yapıldı.`);
+    } catch (err: any) {
+      triggerAlert('error', `Sınav durumu değiştirilemedi: ${err.message}`);
     }
   };
 
@@ -1849,11 +1977,94 @@ function App() {
     setCredentials(settingsUrl, settingsKey);
   };
 
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    setConnectionTestMsg(null);
+    try {
+      const { count, error } = await supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true });
+      if (error) throw error;
+      setConnectionTestMsg({
+        ok: true,
+        text: `Bağlantı başarılı! Veritabanında ${count ?? 0} profil okundu (${isUsingServiceRole ? 'Admin / Service Role' : 'Anon Yetkisi'}).`,
+      });
+    } catch (err: any) {
+      setConnectionTestMsg({
+        ok: false,
+        text: `Bağlantı hatası: ${err.message}`,
+      });
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
+  // Auto-load initial data when page opens on a persisted tab
+  const initialTabLoadedRef = useRef(false);
+  useEffect(() => {
+    if (initialTabLoadedRef.current) return;
+    initialTabLoadedRef.current = true;
+    if (activeTab === 'exams' || activeTab === 'notifications') {
+      loadExams();
+    } else if (activeTab === 'pool') {
+      loadPoolQuestions();
+    } else if (activeTab === 'reported') {
+      loadReportedQuestions();
+    }
+  });
+
+  // Reset pool pagination when filters change
+  useEffect(() => {
+    setPoolPage(1);
+  }, [poolSearch, poolCategory, poolDifficulty, poolQualityFilter, poolExamFilter]);
+
+  // Filtered exams
+  const filteredExams = exams.filter((e) => {
+    const q = examSearch.trim().toLowerCase();
+    const matchesSearch = !q || e.title.toLowerCase().includes(q) || (e.category || '').toLowerCase().includes(q);
+    if (examStatusFilter === 'active' && !e.is_active) return false;
+    if (examStatusFilter === 'inactive' && e.is_active) return false;
+    return matchesSearch;
+  });
+
+  const filteredSelectedExamQuestions = selectedExamQuestions.filter((q) => {
+    const query = examDetailSearch.trim().toLowerCase();
+    if (!query) return true;
+    return (
+      q.content.toLowerCase().includes(query) ||
+      (q.explanation && q.explanation.toLowerCase().includes(query)) ||
+      q.options.some((o) => o.toLowerCase().includes(query))
+    );
+  });
+
+  const selectedExamCategoryCounts = selectedExamQuestions.reduce(
+    (acc, q) => {
+      const key = q.category || 'diger';
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>
+  );
+
+  // Pool summary stats
+  const poolStats = {
+    total: poolQuestions.length,
+    withImage: poolQuestions.filter((q) => Boolean(q.image_url)).length,
+    missingExplanation: poolQuestions.filter((q) => !q.explanation || !q.explanation.trim()).length,
+    unassigned: poolQuestions.filter((q) => !q.exams || q.exams.length === 0).length,
+  };
+
   // Filtered pool questions
   const filteredPoolQuestions = poolQuestions.filter(q => {
     const matchesSearch = q.content.toLowerCase().includes(poolSearch.toLowerCase()) || 
                           (q.explanation && q.explanation.toLowerCase().includes(poolSearch.toLowerCase()));
     const matchesCategory = poolCategory === 'All' || q.category === poolCategory;
+    const matchesDifficulty = poolDifficulty === 'all' || q.difficulty === poolDifficulty;
+
+    let matchesQuality = true;
+    if (poolQualityFilter === 'with_image') matchesQuality = Boolean(q.image_url);
+    else if (poolQualityFilter === 'no_image') matchesQuality = !q.image_url;
+    else if (poolQualityFilter === 'missing_explanation') matchesQuality = !q.explanation || !q.explanation.trim();
     
     let matchesExamFilter = true;
     if (poolExamFilter === 'no_exam') {
@@ -1862,8 +2073,14 @@ function App() {
       matchesExamFilter = !!q.exams && q.exams.length > 0;
     }
 
-    return matchesSearch && matchesCategory && matchesExamFilter;
+    return matchesSearch && matchesCategory && matchesDifficulty && matchesQuality && matchesExamFilter;
   });
+
+  const poolTotalPages = Math.max(1, Math.ceil(filteredPoolQuestions.length / POOL_PAGE_SIZE));
+  const paginatedPoolQuestions = filteredPoolQuestions.slice(
+    (poolPage - 1) * POOL_PAGE_SIZE,
+    poolPage * POOL_PAGE_SIZE
+  );
 
   const filteredLinkQuestions = poolQuestions.filter(q => {
     // Exclude already added ones
@@ -1873,108 +2090,251 @@ function App() {
   });
 
   // Filtered reported questions
+  const reportSummary = {
+    pending: reportedQuestions.filter((r) => r.status === 'pending').length,
+    resolved: reportedQuestions.filter((r) => r.status === 'resolved').length,
+    dismissed: reportedQuestions.filter((r) => r.status === 'dismissed').length,
+  };
+
   const filteredReports = reportedQuestions.filter(r => {
     if (reportFilterStatus === 'all') return true;
     return r.status === reportFilterStatus;
   });
 
+  // Open Notifications tab prefilled for a specific user (from Users or Reported Questions)
+  const openNotificationForUser = useCallback((preset: NotificationPresetDraft) => {
+    setNotificationPreset(preset);
+    if (exams.length === 0) loadExams();
+    setActiveTab('notifications');
+  }, [exams.length, loadExams, setActiveTab]);
+
+  // Command palette actions
+  const commandActions = [
+    { id: 'go-analytics', label: 'Dashboard (Analizler)', group: 'Gezinme', icon: Activity, run: () => setActiveTab('analytics') },
+    { id: 'go-users', label: 'Kullanıcılar & Premium Yönetimi', group: 'Gezinme', icon: Users, run: () => setActiveTab('users') },
+    { id: 'go-notifications', label: 'Bildirim Merkezi (Push & Zamanlı)', group: 'Gezinme', icon: Bell, run: () => { setActiveTab('notifications'); if (exams.length === 0) loadExams(); } },
+    { id: 'go-exams', label: 'Sınav Denemeleri', group: 'Gezinme', icon: Database, run: () => { setActiveTab('exams'); handleBackToExams(); loadExams(); } },
+    { id: 'go-pool', label: 'Soru Havuzu', group: 'Gezinme', icon: HelpCircle, run: () => { setActiveTab('pool'); loadPoolQuestions(); } },
+    { id: 'go-reported', label: 'Raporlanan Sorular', group: 'Gezinme', icon: AlertCircle, run: () => { setActiveTab('reported'); loadReportedQuestions(); } },
+    { id: 'go-leaderboard', label: 'Liderlik Tablosu', group: 'Gezinme', icon: Trophy, run: () => setActiveTab('leaderboard') },
+    { id: 'go-settings', label: 'Veritabanı Ayarları', group: 'Gezinme', icon: Settings, run: () => setActiveTab('settings') },
+    {
+      id: 'new-exam',
+      label: 'Yeni Sınav Oluştur',
+      group: 'Hızlı İşlem',
+      icon: Plus,
+      run: () => {
+        setActiveTab('exams');
+        setEditingExam({});
+        setShowExamModal(true);
+      },
+    },
+    {
+      id: 'new-question',
+      label: 'Havuza Yeni Soru Ekle',
+      group: 'Hızlı İşlem',
+      icon: Plus,
+      run: () => {
+        setActiveTab('pool');
+        setTargetExamIdForNewQuestion(null);
+        setEditingQuestion({
+          options: ['', '', '', ''],
+          correct_option: 0,
+          difficulty: 'medium',
+          category: 'trafik',
+          media_type: 'none',
+          explanation_image_url: null,
+        });
+        setShowQuestionModal(true);
+      },
+    },
+  ].filter((item) => {
+    const q = commandQuery.trim().toLowerCase();
+    if (!q) return true;
+    return item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q);
+  });
+
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-primary)' }}>
+    <div className="admin-shell">
+      {/* Mobile Sidebar Backdrop */}
+      <div
+        className={`sidebar-backdrop ${sidebarOpen ? 'open' : ''}`}
+        onClick={() => setSidebarOpen(false)}
+      />
+
       {/* Sidebar */}
-      <aside style={{ width: '260px', borderRight: '1px solid var(--border-primary)', display: 'flex', flexDirection: 'column', background: 'var(--bg-secondary)', padding: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '2.5rem' }}>
-          <div style={{ background: 'var(--color-primary-gradient)', padding: '0.5rem', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <aside className={`admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="admin-brand">
+          <div className="admin-brand-icon">
             <FileText size={20} color="white" />
           </div>
-          <div>
-            <h1 style={{ fontSize: '1.1rem', fontWeight: 700, letterSpacing: '-0.025em', color: 'var(--text-primary)', margin: 0 }}>Ehliyet Hocam</h1>
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>Yönetici Paneli</p>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1 style={{ fontSize: '1.08rem', fontWeight: 700, letterSpacing: '-0.025em', color: 'var(--text-primary)', margin: 0 }}>
+              Ehliyet Hocam
+            </h1>
+            <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', margin: 0 }}>Yönetici Paneli</p>
           </div>
         </div>
 
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', flex: 1 }}>
-          <button
-            onClick={() => setActiveTab('analytics')}
-            className={`btn ${activeTab === 'analytics' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <Activity size={18} /> Dashboard
-          </button>
-          <button 
-            onClick={() => { setActiveTab('exams'); handleBackToExams(); loadExams(); }}
-            className={`btn ${activeTab === 'exams' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <Database size={18} /> Sınavlar
-          </button>
-          <button 
-            onClick={() => { setActiveTab('pool'); loadPoolQuestions(); }}
-            className={`btn ${activeTab === 'pool' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <HelpCircle size={18} /> Soru Havuzu
-          </button>
-          <button 
-            onClick={() => { setActiveTab('reported'); loadReportedQuestions(); }}
-            className={`btn ${activeTab === 'reported' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <AlertCircle size={18} /> Raporlananlar
-          </button>
-          <button 
-            onClick={() => setActiveTab('leaderboard')}
-            className={`btn ${activeTab === 'leaderboard' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <Trophy size={18} /> Liderlik Tablosu
-          </button>
-          <button 
-            onClick={() => setActiveTab('settings')}
-            className={`btn ${activeTab === 'settings' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-          >
-            <Settings size={18} /> Ayarlar
-          </button>
+        <nav className="admin-nav-groups">
+          <div className="admin-nav-group">
+            <span className="admin-nav-group-label">Genel Bakış</span>
+            <button
+              onClick={() => setActiveTab('analytics')}
+              className={`admin-nav-btn ${activeTab === 'analytics' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Activity size={17} /> Dashboard</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('leaderboard')}
+              className={`admin-nav-btn ${activeTab === 'leaderboard' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Trophy size={17} /> Liderlik Tablosu</span>
+            </button>
+          </div>
+
+          <div className="admin-nav-group">
+            <span className="admin-nav-group-label">İçerik Yönetimi</span>
+            <button
+              onClick={() => { setActiveTab('exams'); handleBackToExams(); loadExams(); }}
+              className={`admin-nav-btn ${activeTab === 'exams' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Database size={17} /> Sınavlar</span>
+            </button>
+            <button
+              onClick={() => { setActiveTab('pool'); loadPoolQuestions(); }}
+              className={`admin-nav-btn ${activeTab === 'pool' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><HelpCircle size={17} /> Soru Havuzu</span>
+            </button>
+            <button
+              onClick={() => { setActiveTab('reported'); loadReportedQuestions(); }}
+              className={`admin-nav-btn ${activeTab === 'reported' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><AlertCircle size={17} /> Raporlananlar</span>
+              {pendingReportsCount > 0 && (
+                <span className="admin-nav-badge danger">{pendingReportsCount}</span>
+              )}
+            </button>
+          </div>
+
+          <div className="admin-nav-group">
+            <span className="admin-nav-group-label">Kullanıcı & İletişim</span>
+            <button
+              onClick={() => setActiveTab('users')}
+              className={`admin-nav-btn ${activeTab === 'users' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Users size={17} /> Kullanıcılar</span>
+            </button>
+            <button
+              onClick={() => { setActiveTab('notifications'); if (exams.length === 0) loadExams(); }}
+              className={`admin-nav-btn ${activeTab === 'notifications' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Bell size={17} /> Bildirimler</span>
+              {scheduledNotifCount > 0 && (
+                <span className="admin-nav-badge cyan">{scheduledNotifCount}</span>
+              )}
+            </button>
+          </div>
+
+          <div className="admin-nav-group">
+            <span className="admin-nav-group-label">Sistem</span>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className={`admin-nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            >
+              <span className="admin-nav-btn-left"><Settings size={17} /> Ayarlar</span>
+            </button>
+          </div>
         </nav>
 
-        <div style={{ borderTop: '1px solid var(--border-primary)', paddingTop: '1rem', marginTop: 'auto' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {isUsingServiceRole ? (
-              <span className="badge badge-success" style={{ textTransform: 'none', width: '100%', justifyContent: 'center' }}>Admin Yetkisi Açık</span>
-            ) : (
-              <span className="badge badge-warning" style={{ textTransform: 'none', width: '100%', justifyContent: 'center', gap: '4px' }}>
-                <ShieldAlert size={12} /> Sadece Okuma (Anon)
-              </span>
-            )}
-          </div>
+        <div className="admin-sidebar-footer">
+          {isUsingServiceRole ? (
+            <span className="badge badge-success" style={{ textTransform: 'none', width: '100%', justifyContent: 'center', gap: '5px' }}>
+              <CheckCircle2 size={13} /> Admin Yetkisi Açık
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="badge badge-warning"
+              style={{ textTransform: 'none', width: '100%', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+            >
+              <ShieldAlert size={13} /> Sadece Okuma (Anon)
+            </button>
+          )}
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main style={{ flex: 1, padding: '2rem', display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-        {/* Banner alerts */}
-        {alert && (
-          <div 
-            style={{ 
-              position: 'fixed', 
-              top: '20px', 
-              right: '20px', 
-              zIndex: 9999, 
-              padding: '1rem 1.5rem', 
-              borderRadius: 'var(--radius-md)', 
-              color: 'white', 
-              background: alert.type === 'success' ? 'var(--color-success)' : 'var(--color-danger)', 
-              boxShadow: 'var(--shadow-lg)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.75rem',
-              animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
-            }}
-          >
-            <AlertCircle size={20} />
-            <span>{alert.message}</span>
+      {/* Main Column */}
+      <div className="admin-main-wrap">
+        {/* Sticky Top Utility Bar */}
+        <header className="admin-topbar">
+          <div className="admin-topbar-left">
+            <button
+              type="button"
+              className="admin-mobile-menu-btn"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label="Menüyü aç"
+            >
+              <Menu size={18} />
+            </button>
+            <div className="admin-breadcrumb">
+              <span>Yönetim</span>
+              <span>/</span>
+              <strong>{TAB_LABELS[activeTab]}</strong>
+              {activeTab === 'exams' && selectedExam && (
+                <>
+                  <span>/</span>
+                  <span style={{ color: 'var(--color-primary-light)' }}>{selectedExam.title}</span>
+                </>
+              )}
+            </div>
           </div>
-        )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className="admin-cmd-trigger"
+              onClick={() => {
+                setShowCommandPalette(true);
+                setCommandQuery('');
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Command size={14} /> Hızlı Geçiş / İşlem...
+              </span>
+              <span className="admin-kbd">⌘K</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Content Area */}
+        <main className="admin-content">
+          {/* Banner alerts */}
+          {alert && (
+            <div className={`admin-toast ${alert.type}`}>
+              {alert.type === 'success' ? <CheckCircle2 size={19} style={{ flexShrink: 0 }} /> : <AlertCircle size={19} style={{ flexShrink: 0 }} />}
+              <span style={{ flex: 1 }}>{alert.message}</span>
+              <button
+                type="button"
+                onClick={() => setAlert(null)}
+                style={{ color: 'rgba(255,255,255,0.85)', padding: '2px' }}
+                aria-label="Kapat"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {/* Users & Premium Tab */}
+          {activeTab === 'users' && (
+            <UsersManager
+              triggerAlert={triggerAlert}
+              onSendNotificationToUser={(userId) => openNotificationForUser({ userId })}
+              onGoToSettings={() => setActiveTab('settings')}
+            />
+          )}
 
         {/* Tab content renderer */}
         {activeTab === 'exams' && (
@@ -2011,27 +2371,62 @@ function App() {
                   </div>
                 </div>
 
+                {/* Exams Filter Bar */}
+                <div className="glass-panel" style={{ padding: '0.9rem 1rem', display: 'flex', gap: '0.75rem', marginBottom: '1.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div style={{ position: 'relative', flex: '1 1 240px' }}>
+                    <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <input
+                      type="text"
+                      value={examSearch}
+                      onChange={(e) => setExamSearch(e.target.value)}
+                      placeholder="Sınav başlığı veya kategori ara..."
+                      className="form-input"
+                      style={{ width: '100%', paddingLeft: '2.35rem' }}
+                    />
+                  </div>
+                  <select
+                    value={examStatusFilter}
+                    onChange={(e) => setExamStatusFilter(e.target.value as any)}
+                    className="form-select"
+                    style={{ minWidth: '170px' }}
+                  >
+                    <option value="all">Tüm Sınavlar ({exams.length})</option>
+                    <option value="active">Sadece Aktif ({exams.filter((e) => e.is_active).length})</option>
+                    <option value="inactive">Sadece Pasif ({exams.filter((e) => !e.is_active).length})</option>
+                  </select>
+                </div>
+
                 {loading ? (
                   <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Loader2 className="spinner" /></div>
+                ) : filteredExams.length === 0 ? (
+                  <div className="glass-panel" style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Arama kriterlerinize uygun sınav bulunamadı.
+                  </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-                    {exams.map((exam) => {
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '1.25rem' }}>
+                    {filteredExams.map((exam) => {
                       const count = examQuestionCounts[exam.id] || 0;
                       return (
-                        <div key={exam.id} className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '180px' }}>
+                        <div key={exam.id} className="glass-panel" style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '185px' }}>
                           <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.55rem', gap: '0.5rem' }}>
                               <span className="badge badge-violet">{exam.category}</span>
-                              <span className={`badge ${exam.is_active ? 'badge-success' : 'badge-danger'}`}>
-                                {exam.is_active ? 'Aktif' : 'Pasif'}
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleExamActive(exam)}
+                                className={`badge ${exam.is_active ? 'badge-success' : 'badge-danger'}`}
+                                title="Aktif / Pasif durumunu değiştir"
+                                style={{ cursor: 'pointer', gap: '4px' }}
+                              >
+                                <Power size={10} /> {exam.is_active ? 'Aktif' : 'Pasif'}
+                              </button>
                             </div>
-                            <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>{exam.title}</h3>
-                            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{count} Soru var</p>
+                            <h3 style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>{exam.title}</h3>
+                            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{count} Soru var</p>
                           </div>
-                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem', borderTop: '1px solid var(--border-primary)', paddingTop: '0.75rem' }}>
+                          <div style={{ display: 'flex', gap: '0.45rem', marginTop: '1rem', borderTop: '1px solid var(--border-primary)', paddingTop: '0.75rem' }}>
                             <button 
-                              onClick={() => handleSelectExam(exam)}
+                              onClick={() => { setExamDetailSearch(''); handleSelectExam(exam); }}
                               className="btn btn-secondary" 
                               style={{ flex: 1, padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
                             >
@@ -2126,30 +2521,52 @@ function App() {
                       </div>
                     </div>
 
+                    {/* MEB Category Distribution + Inline Search */}
+                    <div className="exam-breakdown-strip">
+                      <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Kategori Dağılımı:</span>
+                      <span className="badge badge-cyan">Trafik: {selectedExamCategoryCounts.trafik || 0}</span>
+                      <span className="badge badge-success">İlk Yardım: {selectedExamCategoryCounts.ilkyardim || 0}</span>
+                      <span className="badge badge-warning">Motor: {selectedExamCategoryCounts.motor || 0}</span>
+                      <span className="badge badge-violet">Adap: {selectedExamCategoryCounts.adap || 0}</span>
+                      <div style={{ position: 'relative', marginLeft: 'auto', minWidth: '220px' }}>
+                        <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                        <input
+                          type="text"
+                          value={examDetailSearch}
+                          onChange={(e) => setExamDetailSearch(e.target.value)}
+                          placeholder="Sınav içinde soru ara..."
+                          className="form-input"
+                          style={{ width: '100%', padding: '0.38rem 0.65rem 0.38rem 2rem', fontSize: '0.82rem' }}
+                        />
+                      </div>
+                    </div>
+
                     {loading ? (
                       <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Loader2 className="spinner" /></div>
-                    ) : selectedExamQuestions.length === 0 ? (
+                    ) : filteredSelectedExamQuestions.length === 0 ? (
                       <div className="glass-panel" style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <HelpCircle size={48} style={{ margin: '0 auto 1rem', display: 'block' }} />
-                        Bu sınavda henüz hiç soru yok. Sağ üstten ekleyebilirsiniz.
+                        {selectedExamQuestions.length === 0
+                          ? 'Bu sınavda henüz hiç soru yok. Sağ üstten ekleyebilirsiniz.'
+                          : 'Aramanızla eşleşen soru bulunamadı.'}
                       </div>
                     ) : (
-                      selectedExamQuestions.map((question, index) => (
+                      filteredSelectedExamQuestions.map((question, index) => (
                         <div key={question.id} className="glass-panel" style={{ padding: '1.25rem', display: 'flex', gap: '1rem' }}>
                           {/* Order buttons */}
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', justifyContent: 'center', alignItems: 'center', borderRight: '1px solid var(--border-primary)', paddingRight: '1rem' }}>
                             <button 
-                              disabled={index === 0} 
+                              disabled={index === 0 || Boolean(examDetailSearch.trim())} 
                               onClick={() => handleMoveQuestion(index, 'up')}
-                              style={{ opacity: index === 0 ? 0.3 : 1, padding: '0.2rem' }}
+                              style={{ opacity: index === 0 || Boolean(examDetailSearch.trim()) ? 0.3 : 1, padding: '0.2rem' }}
                             >
                               <ArrowUp size={16} />
                             </button>
                             <span style={{ fontWeight: 700, fontSize: '1.1rem', color: 'var(--color-primary-light)' }}>{index + 1}</span>
                             <button 
-                              disabled={index === selectedExamQuestions.length - 1} 
+                              disabled={index === filteredSelectedExamQuestions.length - 1 || Boolean(examDetailSearch.trim())} 
                               onClick={() => handleMoveQuestion(index, 'down')}
-                              style={{ opacity: index === selectedExamQuestions.length - 1 ? 0.3 : 1, padding: '0.2rem' }}
+                              style={{ opacity: index === filteredSelectedExamQuestions.length - 1 || Boolean(examDetailSearch.trim()) ? 0.3 : 1, padding: '0.2rem' }}
                             >
                               <ArrowDown size={16} />
                             </button>
@@ -2299,9 +2716,37 @@ function App() {
               </div>
             </div>
 
+            {/* Pool Quick Summary Strip */}
+            <div className="exam-breakdown-strip" style={{ marginBottom: '1rem' }}>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Havuz Özeti:</span>
+              <span className="badge badge-violet">Toplam: {poolStats.total.toLocaleString('tr-TR')}</span>
+              <span className="badge badge-cyan">Görselli: {poolStats.withImage.toLocaleString('tr-TR')}</span>
+              <button
+                type="button"
+                className="badge badge-warning"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setPoolQualityFilter(poolQualityFilter === 'missing_explanation' ? 'all' : 'missing_explanation')}
+                title="Açıklaması eksik soruları filtrele"
+              >
+                Açıklamasız: {poolStats.missingExplanation.toLocaleString('tr-TR')}
+              </button>
+              <button
+                type="button"
+                className="badge badge-danger"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setPoolExamFilter(poolExamFilter === 'no_exam' ? 'all' : 'no_exam')}
+                title="Sınava bağlı olmayan soruları filtrele"
+              >
+                Sınavsız: {poolStats.unassigned.toLocaleString('tr-TR')}
+              </button>
+              <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                Filtrelenen: <strong style={{ color: 'var(--text-primary)' }}>{filteredPoolQuestions.length.toLocaleString('tr-TR')}</strong>
+              </span>
+            </div>
+
             {/* Filter and Search Bar */}
-            <div className="glass-panel" style={{ padding: '1rem', display: 'flex', gap: '1rem', marginBottom: '1.5rem', alignItems: 'center' }}>
-              <div style={{ position: 'relative', flex: 1 }}>
+            <div className="glass-panel" style={{ padding: '1rem', display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', flex: '1 1 240px' }}>
                 <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                 <input 
                   type="text" 
@@ -2316,7 +2761,7 @@ function App() {
                 value={poolCategory} 
                 onChange={(e) => setPoolCategory(e.target.value)} 
                 className="form-select"
-                style={{ width: '200px' }}
+                style={{ minWidth: '175px' }}
               >
                 <option value="All">Tüm Kategoriler</option>
                 <option value="trafik">Trafik ve Çevre</option>
@@ -2324,11 +2769,33 @@ function App() {
                 <option value="motor">Araç Tekniği (Motor)</option>
                 <option value="adap">Trafik Adabı</option>
               </select>
+              <select
+                value={poolDifficulty}
+                onChange={(e) => setPoolDifficulty(e.target.value as any)}
+                className="form-select"
+                style={{ minWidth: '140px' }}
+              >
+                <option value="all">Tüm Zorluklar</option>
+                <option value="easy">Kolay</option>
+                <option value="medium">Orta</option>
+                <option value="hard">Zor</option>
+              </select>
+              <select
+                value={poolQualityFilter}
+                onChange={(e) => setPoolQualityFilter(e.target.value as any)}
+                className="form-select"
+                style={{ minWidth: '185px' }}
+              >
+                <option value="all">Kalite / Medya: Tümü</option>
+                <option value="with_image">Sadece Görselli</option>
+                <option value="no_image">Sadece Görselsiz</option>
+                <option value="missing_explanation">Açıklaması Eksik</option>
+              </select>
               <select 
                 value={poolExamFilter} 
                 onChange={(e) => setPoolExamFilter(e.target.value as any)} 
                 className="form-select"
-                style={{ width: '220px' }}
+                style={{ minWidth: '185px' }}
               >
                 <option value="all">Tüm Sorular (Havuz)</option>
                 <option value="no_exam">Sınavda Olmayanlar</option>
@@ -2336,26 +2803,30 @@ function App() {
               </select>
             </div>
 
-            {/* Questions Grid */}
+            {/* Questions Grid (Paginated) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {filteredPoolQuestions.length === 0 ? (
+              {loading ? (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Loader2 className="spinner" /></div>
+              ) : paginatedPoolQuestions.length === 0 ? (
                 <div className="glass-panel" style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                   Arama kriterlerinize uygun soru bulunamadı.
                 </div>
               ) : (
-                filteredPoolQuestions.map((question) => (
+                paginatedPoolQuestions.map((question) => (
                   <div key={question.id} className="glass-panel" style={{ padding: '1.25rem', display: 'flex', gap: '1rem' }}>
                     <div style={{ flex: 1, display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
                       <div style={{ flex: 3, minWidth: '300px' }}>
                         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="badge badge-cyan">{question.category}</span>
+                          <span className="badge badge-cyan">{getCategoryLabel(question.category, exams)}</span>
                           <span className={`badge ${
                             question.difficulty === 'easy' ? 'badge-success' : 
                             question.difficulty === 'medium' ? 'badge-warning' : 'badge-danger'
                           }`}>
-                            {question.difficulty}
+                            {question.difficulty === 'easy' ? 'Kolay' : question.difficulty === 'medium' ? 'Orta' : 'Zor'}
                           </span>
-                          <span className="badge badge-violet">Medya: {question.media_type || 'none'}</span>
+                          {(!question.explanation || !question.explanation.trim()) && (
+                            <span className="badge badge-warning">Açıklama Yok</span>
+                          )}
                           
                           {/* Exam associations list */}
                           {question.exams && question.exams.length > 0 ? (
@@ -2422,6 +2893,7 @@ function App() {
                         onClick={() => { setEditingQuestion(question); setShowQuestionModal(true); }}
                         className="btn btn-secondary" 
                         style={{ padding: '0.5rem' }}
+                        title="Düzenle"
                       >
                         <Edit2 size={14} />
                       </button>
@@ -2429,6 +2901,7 @@ function App() {
                         onClick={() => handleDeleteQuestionGlobally(question.id)}
                         className="btn btn-secondary" 
                         style={{ padding: '0.5rem', color: 'var(--color-danger)' }}
+                        title="Kalıcı Olarak Sil"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -2437,6 +2910,39 @@ function App() {
                 ))
               )}
             </div>
+
+            {/* Pool Pagination */}
+            {filteredPoolQuestions.length > POOL_PAGE_SIZE && (
+              <div className="pagination-bar">
+                <span>
+                  Toplam <strong>{filteredPoolQuestions.length.toLocaleString('tr-TR')}</strong> sorudan{' '}
+                  <strong>{(poolPage - 1) * POOL_PAGE_SIZE + 1}–{Math.min(poolPage * POOL_PAGE_SIZE, filteredPoolQuestions.length)}</strong> arası gösteriliyor
+                </span>
+                <div className="pagination-controls">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '0.4rem 0.75rem' }}
+                    disabled={poolPage <= 1}
+                    onClick={() => setPoolPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft size={15} /> Önceki
+                  </button>
+                  <span style={{ padding: '0 0.5rem', fontWeight: 600 }}>
+                    {poolPage} / {poolTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '0.4rem 0.75rem' }}
+                    disabled={poolPage >= poolTotalPages}
+                    onClick={() => setPoolPage((p) => Math.min(poolTotalPages, p + 1))}
+                  >
+                    Sonraki <ChevronRight size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2914,22 +3420,25 @@ function App() {
         )}
         {activeTab === 'reported' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Raporlanan Sorular</h2>
-                <p style={{ color: 'var(--text-secondary)' }}>Kullanıcılar tarafından bildirilen sorunlu soruları inceleyin ve düzenleyin.</p>
+                <p style={{ color: 'var(--text-secondary)' }}>Kullanıcılar tarafından bildirilen sorunlu soruları inceleyin, düzenleyin ve kullanıcıya haber verin.</p>
               </div>
-              <div>
+              <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="badge badge-warning">Bekleyen: {reportSummary.pending}</span>
+                <span className="badge badge-success">Çözülen: {reportSummary.resolved}</span>
+                <span className="badge badge-danger">Yoksayılan: {reportSummary.dismissed}</span>
                 <select 
                   value={reportFilterStatus} 
                   onChange={(e) => setReportFilterStatus(e.target.value as any)}
                   className="form-select"
                   style={{ minWidth: '180px' }}
                 >
-                  <option value="all">Tüm Durumlar</option>
-                  <option value="pending">Bekleyen Raporlar</option>
-                  <option value="resolved">Çözülen Raporlar</option>
-                  <option value="dismissed">Yoksayılan Raporlar</option>
+                  <option value="all">Tüm Durumlar ({reportedQuestions.length})</option>
+                  <option value="pending">Bekleyen Raporlar ({reportSummary.pending})</option>
+                  <option value="resolved">Çözülen Raporlar ({reportSummary.resolved})</option>
+                  <option value="dismissed">Yoksayılan Raporlar ({reportSummary.dismissed})</option>
                 </select>
               </div>
             </div>
@@ -3057,7 +3566,25 @@ function App() {
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', borderTop: '1px solid var(--border-primary)', paddingTop: '1rem', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', gap: '0.65rem', marginTop: '1rem', borderTop: '1px solid var(--border-primary)', paddingTop: '1rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      {report.user_id && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openNotificationForUser({
+                              userId: report.user_id,
+                              title: 'Geri Bildirimin İçin Teşekkürler! ✅',
+                              body: 'Bildirdiğin soruyu inceledik ve gerekli güncellemeyi yaptık. Ehliyet Hocam\'ı geliştirmemize katkı sağladığın için teşekkür ederiz!',
+                              type: 'success',
+                              route: '',
+                            })
+                          }
+                          className="btn btn-secondary"
+                          style={{ color: 'var(--color-secondary)', marginRight: 'auto' }}
+                        >
+                          <Send size={14} /> Kullanıcıya Bildir
+                        </button>
+                      )}
                       {report.questions && (
                         <button 
                           onClick={() => {
@@ -3106,15 +3633,27 @@ function App() {
           </div>
         )}
 
+        {activeTab === 'notifications' && (
+          <NotificationsManager
+            exams={exams}
+            triggerAlert={triggerAlert}
+            onGoToSettings={() => setActiveTab('settings')}
+            presetDraft={notificationPreset}
+            onConsumePreset={() => setNotificationPreset(null)}
+          />
+        )}
         {activeTab === 'settings' && (
-          <div style={{ maxWidth: '600px' }}>
-            <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.5rem' }}>Veritabanı Ayarları</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-              Düzenleme, ekleme ve silme işlemlerini gerçekleştirebilmek için Supabase **Service Role Key** kullanmanız gerekir.
-              Burada yapacağınız ayarlar yalnızca bu tarayıcının yerel depolama alanında (`localStorage`) saklanır ve kesinlikle dışarı aktarılmaz.
-            </p>
+          <div style={{ maxWidth: '680px', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div>
+              <span className="dashboard-eyebrow"><Settings size={14} /> Sistem & Bağlantı</span>
+              <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginTop: '0.3rem', marginBottom: '0.4rem' }}>Veritabanı Ayarları</h2>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                Düzenleme, bildirim gönderimi ve kullanıcı yönetimi için Supabase Service Role Key gerekir.
+                Ayarlar yalnızca bu tarayıcının yerel depolama alanında (<code>localStorage</code>) saklanır.
+              </p>
+            </div>
 
-            <form onSubmit={handleSaveSettings} className="glass-panel" style={{ padding: '2rem' }}>
+            <form onSubmit={handleSaveSettings} className="glass-panel" style={{ padding: '1.75rem' }}>
               <div className="form-group">
                 <label className="form-label">Supabase Project URL</label>
                 <input 
@@ -3129,22 +3668,42 @@ function App() {
 
               <div className="form-group">
                 <label className="form-label">Supabase Service Role Key (Bypass RLS)</label>
-                <input 
-                  type="password" 
-                  value={settingsKey} 
-                  onChange={(e) => setSettingsKey(e.target.value)} 
-                  placeholder="eyJhbGciOi..." 
-                  className="form-input"
-                  required
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input 
+                    type={showServiceKey ? 'text' : 'password'} 
+                    value={settingsKey} 
+                    onChange={(e) => setSettingsKey(e.target.value)} 
+                    placeholder="eyJhbGciOi..." 
+                    className="form-input"
+                    style={{ width: '100%', paddingRight: '2.75rem' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowServiceKey((v) => !v)}
+                    style={{ position: 'absolute', right: '10px', color: 'var(--text-muted)', padding: '4px' }}
+                    title={showServiceKey ? 'Gizle' : 'Göster'}
+                  >
+                    {showServiceKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                  Bu anahtar veritabanı üzerindeki tüm güvenlik politikalarını (RLS) devre dışı bırakır. Sadece siz erişin!
+                  Bu anahtar veritabanı üzerindeki RLS kurallarını aşar. Yalnızca kendi cihazınızda kullanın.
                 </p>
               </div>
 
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem', flexWrap: 'wrap' }}>
                 <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
                   Kaydet ve Yeniden Başlat
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestConnection}
+                  className="btn btn-secondary"
+                  disabled={testingConnection}
+                >
+                  {testingConnection ? <Loader2 size={15} className="spinner" style={{ width: 15, height: 15, borderWidth: 2 }} /> : <RefreshCw size={15} />}
+                  Bağlantıyı Test Et
                 </button>
                 {(getServiceRoleKey() || getCustomSupabaseUrl()) && (
                   <button 
@@ -3153,93 +3712,210 @@ function App() {
                     className="btn btn-secondary"
                     style={{ color: 'var(--color-danger)' }}
                   >
-                    Varsayılana Dön (Temizle)
+                    Temizle
                   </button>
                 )}
               </div>
+
+              {connectionTestMsg && (
+                <div
+                  style={{
+                    marginTop: '1rem',
+                    padding: '0.8rem 1rem',
+                    borderRadius: '10px',
+                    fontSize: '0.84rem',
+                    background: connectionTestMsg.ok ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                    border: `1px solid ${connectionTestMsg.ok ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                    color: connectionTestMsg.ok ? 'var(--color-success)' : 'var(--color-danger)',
+                  }}
+                >
+                  {connectionTestMsg.text}
+                </div>
+              )}
             </form>
           </div>
         )}
         {activeTab === 'leaderboard' && (
-          <div className="animate-fade-in">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+          <section className="notif-page">
+            <div className="notif-header">
               <div>
-                <h2 style={{ fontSize: '1.5rem', fontWeight: 700, margin: '0 0 0.5rem 0' }}>Liderlik Tablosu</h2>
-                <p style={{ color: 'var(--text-secondary)', margin: 0 }}>Uygulamadaki en başarılı ve en aktif kullanıcıları görüntüleyin.</p>
+                <span className="dashboard-eyebrow"><Trophy size={14} /> Sıralama & Rekabet</span>
+                <h2>Liderlik Tablosu</h2>
+                <p>Aylık dönem bazında en başarılı ve en aktif sürücü adaylarını inceleyin.</p>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="range-selector">
+                  {[
+                    { offset: 0, label: 'Bu Ay' },
+                    { offset: -1, label: 'Geçen Ay' },
+                    { offset: -2, label: '2 Ay Önce' },
+                  ].map((m) => (
+                    <button
+                      key={m.offset}
+                      type="button"
+                      className={`range-button ${leaderboardMonthOffset === m.offset ? 'range-button-active' : ''}`}
+                      onClick={() => setLeaderboardMonthOffset(m.offset)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="btn btn-secondary" onClick={loadLeaderboard} disabled={isLeaderboardLoading}>
+                  <RefreshCw size={15} /> Yenile
+                </button>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
               <button
+                type="button"
                 className={`btn ${leaderboardType === 'success' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setLeaderboardType('success')}
               >
-                Başarı Oranı (En Yüksek)
+                <Award size={16} /> Başarı Oranı (En Yüksek)
               </button>
               <button
+                type="button"
                 className={`btn ${leaderboardType === 'activity' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setLeaderboardType('activity')}
               >
-                En Çok Çözenler
+                <Activity size={16} /> En Çok Çözenler
               </button>
             </div>
 
-            <div className="card">
-              <div className="table-container">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '80px' }}>Sıra</th>
-                      <th>Kullanıcı</th>
-                      <th style={{ textAlign: 'right' }}>{leaderboardType === 'success' ? 'Başarı Oranı' : 'Çözülen Soru'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {isLeaderboardLoading ? (
-                      <tr>
-                        <td colSpan={3} style={{ textAlign: 'center', padding: '3rem' }}>
-                          <Loader2 className="spin" size={32} style={{ color: 'var(--color-primary)' }} />
-                          <p style={{ marginTop: '1rem', color: 'var(--text-secondary)' }}>Yükleniyor...</p>
-                        </td>
-                      </tr>
-                    ) : leaderboardData.length === 0 ? (
-                      <tr>
-                        <td colSpan={3} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
-                          Gösterilecek veri bulunamadı.
-                        </td>
-                      </tr>
-                    ) : (
-                      leaderboardData.map((user, index) => (
-                        <tr key={user.user_id}>
-                          <td style={{ fontWeight: 'bold', color: index < 3 ? 'var(--color-primary)' : 'var(--text-secondary)' }}>
-                            #{index + 1}
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                              <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--bg-secondary)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                {user.avatar_url ? (
-                                  <img src={user.avatar_url} alt={user.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                ) : (
-                                  <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--text-secondary)' }}>{user.full_name?.charAt(0) || '?'}</span>
-                                )}
-                              </div>
-                              <span style={{ fontWeight: 500 }}>{user.full_name || 'İsimsiz Kullanıcı'}</span>
-                            </div>
-                          </td>
-                          <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                            {leaderboardType === 'success' ? `%${user.average_score || 0}` : user.total_solved || 0}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+            {isLeaderboardLoading ? (
+              <div className="glass-panel" style={{ padding: '4rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+                <Loader2 className="spinner" />
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>Sıralama yükleniyor...</span>
               </div>
-            </div>
-          </div>
+            ) : leaderboardData.length === 0 ? (
+              <div className="glass-panel" style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <Trophy size={42} style={{ margin: '0 auto 0.75rem', opacity: 0.45 }} />
+                Bu dönem için liderlik verisi bulunamadı.
+              </div>
+            ) : (
+              <>
+                {/* Top 3 Podium */}
+                <div className="leaderboard-podium">
+                  {leaderboardData.slice(0, 3).map((u, idx) => (
+                    <article key={u.user_id || idx} className={`podium-card rank-${idx + 1}`}>
+                      <span className={`badge ${idx === 0 ? 'badge-warning' : idx === 1 ? 'badge-cyan' : 'badge-violet'}`}>
+                        #{idx + 1} {idx === 0 ? 'Şampiyon' : idx === 1 ? 'İkinci' : 'Üçüncü'}
+                      </span>
+                      <div className="podium-avatar">
+                        {u.avatar_url ? (
+                          <img src={u.avatar_url} alt={u.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <span>{(u.full_name || '?').charAt(0).toUpperCase()}</span>
+                        )}
+                      </div>
+                      <strong style={{ fontSize: '1rem' }}>{u.full_name || 'İsimsiz Kullanıcı'}</strong>
+                      <div style={{ fontSize: '1.45rem', fontWeight: 800, color: idx === 0 ? 'var(--color-warning)' : 'var(--color-primary-light)' }}>
+                        {leaderboardType === 'success' ? `%${u.average_score || 0}` : `${formatCompactNumber(u.total_solved || 0)} soru`}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {/* Full Ranked Table */}
+                <div className="glass-panel users-table-card">
+                  <div className="table-scroll">
+                    <table className="analytics-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '80px' }}>Sıra</th>
+                          <th>Kullanıcı</th>
+                          <th style={{ textAlign: 'right' }}>
+                            {leaderboardType === 'success' ? 'Başarı Oranı' : 'Çözülen Soru'}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leaderboardData.map((user, index) => (
+                          <tr key={user.user_id || index}>
+                            <td style={{ fontWeight: 700, color: index < 3 ? 'var(--color-warning)' : 'var(--text-secondary)' }}>
+                              #{index + 1}
+                            </td>
+                            <td>
+                              <div className="user-cell">
+                                <span className="user-avatar" style={{ overflow: 'hidden' }}>
+                                  {user.avatar_url ? (
+                                    <img src={user.avatar_url} alt={user.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  ) : (
+                                    (user.full_name || '?').charAt(0).toUpperCase()
+                                  )}
+                                </span>
+                                <div>
+                                  <strong>{user.full_name || 'İsimsiz Kullanıcı'}</strong>
+                                </div>
+                              </div>
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {leaderboardType === 'success' ? `%${user.average_score || 0}` : formatCompactNumber(user.total_solved || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
         )}
 
-      </main>
+        </main>
+      </div>
+
+      {/* Command Palette Modal (Cmd/Ctrl + K) */}
+      {showCommandPalette && (
+        <div className="modal-overlay" onClick={() => setShowCommandPalette(false)}>
+          <div className="cmd-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="cmd-search-bar">
+              <Search size={18} color="var(--color-primary-light)" />
+              <input
+                type="text"
+                autoFocus
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder="Sekmeye git veya hızlı işlem ara..."
+              />
+              <span className="admin-kbd">ESC</span>
+            </div>
+            <div className="cmd-list">
+              {commandActions.length === 0 ? (
+                <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+                  Eşleşen komut bulunamadı.
+                </div>
+              ) : (
+                commandActions.map((cmd) => {
+                  const IconComp = cmd.icon;
+                  return (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      className="cmd-item"
+                      onClick={() => {
+                        setShowCommandPalette(false);
+                        cmd.run();
+                      }}
+                    >
+                      <span className="cmd-item-left">
+                        <IconComp size={16} color="var(--color-primary-light)" />
+                        <span>{cmd.label}</span>
+                      </span>
+                      <span className="badge badge-violet" style={{ fontSize: '0.64rem' }}>
+                        {cmd.group}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exam Create/Edit Modal */}
       {showExamModal && editingExam && (

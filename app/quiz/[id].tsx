@@ -54,6 +54,7 @@ export default function QuizScreen() {
 
     const [reportModalVisible, setReportModalVisible] = useState(false);
     const [reportReason, setReportReason] = useState('');
+    const [isSubmittingReport, setIsSubmittingReport] = useState(false);
     const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
     const [unlockedExplanationIds, setUnlockedExplanationIds] = useState<string[]>([]);
 
@@ -470,28 +471,34 @@ export default function QuizScreen() {
     };
 
     const handleReportSubmit = async () => {
+        if (isSubmittingReport) return;
         if (!reportReason.trim()) {
             Alert.alert('Hata', 'Lütfen bir neden belirtin.');
             return;
         }
 
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user && currentQuestion) {
-            const wasReported = await reportQuestion(user.id, currentQuestion.id, reportReason);
-            if (!wasReported) {
-                Alert.alert('Hata', 'Bildiriminiz gönderilemedi. Lütfen tekrar deneyin.');
-                return;
-            }
+        setIsSubmittingReport(true);
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user && currentQuestion) {
+                const wasReported = await reportQuestion(user.id, currentQuestion.id, reportReason.trim());
+                if (!wasReported) {
+                    Alert.alert('Hata', 'Bildiriminiz gönderilemedi. Lütfen tekrar deneyin.');
+                    return;
+                }
 
-            setReportModalVisible(false);
-            setReportReason('');
-            Toast.show({
-                type: 'success',
-                text1: 'Teşekkürler! 🛡️',
-                text2: 'Bildiriminiz incelenmek üzere bize ulaştı.',
-            });
-        } else {
-            Alert.alert('Giriş Gerekli', 'Soru bildirmek için hesabınıza giriş yapmalısınız.');
+                setReportModalVisible(false);
+                setReportReason('');
+                Toast.show({
+                    type: 'success',
+                    text1: 'Teşekkürler! 🛡️',
+                    text2: 'Bildiriminiz incelenmek üzere bize ulaştı.',
+                });
+            } else {
+                Alert.alert('Giriş Gerekli', 'Soru bildirmek için hesabınıza giriş yapmalısınız.');
+            }
+        } finally {
+            setIsSubmittingReport(false);
         }
     };
 
@@ -742,11 +749,21 @@ export default function QuizScreen() {
                             onChangeText={setReportReason}
                         />
                         <View className="flex-row gap-3">
-                            <TouchableOpacity onPress={() => setReportModalVisible(false)} className="flex-1 h-12 rounded-xl bg-slate-100 items-center justify-center">
+                            <TouchableOpacity
+                                disabled={isSubmittingReport}
+                                onPress={() => setReportModalVisible(false)}
+                                className="flex-1 h-12 rounded-xl bg-slate-100 items-center justify-center"
+                            >
                                 <Text>Vazgeç</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity onPress={handleReportSubmit} className="flex-1 h-12 rounded-xl bg-red-500 items-center justify-center">
-                                <Text className="text-white font-bold">Gönder</Text>
+                            <TouchableOpacity
+                                disabled={isSubmittingReport}
+                                onPress={handleReportSubmit}
+                                className={`flex-1 h-12 rounded-xl items-center justify-center ${isSubmittingReport ? 'bg-red-300' : 'bg-red-500'}`}
+                            >
+                                <Text className="text-white font-bold">
+                                    {isSubmittingReport ? 'Gönderiliyor...' : 'Gönder'}
+                                </Text>
                             </TouchableOpacity>
                         </View>
                     </View>

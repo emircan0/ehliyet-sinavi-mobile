@@ -17,6 +17,7 @@
     "nativewind-env.d.ts"
   ],
   "exclude": [
-    "admin-web"
+    "admin-web",
+    "supabase/functions"
   ]
 }

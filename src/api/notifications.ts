@@ -242,3 +242,103 @@ export async function cancelAllReminders() {
     if (isExpoGo || !Notifications) return;
     await Notifications.cancelAllScheduledNotificationsAsync();
 }
+
+// ─── 4. Sunucu Tabanlı Uygulama İçi Bildirim Merkezi API'si ──────────────────
+export interface ServerNotificationRow {
+    id: string;
+    user_id: string;
+    campaign_id: string | null;
+    title: string;
+    message: string;
+    type: 'success' | 'warning' | 'info' | 'system';
+    data: Record<string, unknown> | null;
+    is_read: boolean;
+    read_at: string | null;
+    created_at: string;
+}
+
+export async function fetchServerNotifications(
+    userId: string,
+    limit = 50
+): Promise<ServerNotificationRow[]> {
+    try {
+        const { data, error } = await supabase
+            .from('user_notifications')
+            .select('id, user_id, campaign_id, title, message, type, data, is_read, read_at, created_at')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(limit);
+
+        if (error) {
+            // Tablo henüz kurulmadıysa sessizce boş dön (uygulamayı kırma)
+            if (error.code === 'PGRST205' || error.code === '42P01') {
+                return [];
+            }
+            console.warn('Sunucu bildirimleri alınamadı:', error.message);
+            return [];
+        }
+
+        return (data || []) as ServerNotificationRow[];
+    } catch (e) {
+        console.warn('Sunucu bildirimleri çekilirken hata:', e);
+        return [];
+    }
+}
+
+export async function markServerNotificationAsRead(notificationId: string): Promise<void> {
+    try {
+        const { error } = await supabase
+            .from('user_notifications')
+            .update({ is_read: true, read_at: new Date().toISOString() })
+            .eq('id', notificationId);
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') {
+            console.warn('Bildirim okundu işaretlenemedi:', error.message);
+        }
+    } catch (e) {
+        console.warn('markServerNotificationAsRead hatası:', e);
+    }
+}
+
+export async function markServerCampaignAsRead(userId: string, campaignId: string): Promise<void> {
+    try {
+        const { error } = await supabase
+            .from('user_notifications')
+            .update({ is_read: true, read_at: new Date().toISOString() })
+            .eq('user_id', userId)
+            .eq('campaign_id', campaignId);
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') {
+            console.warn('Kampanya bildirimi okundu işaretlenemedi:', error.message);
+        }
+    } catch (e) {
+        console.warn('markServerCampaignAsRead hatası:', e);
+    }
+}
+
+export async function markAllServerNotificationsAsRead(userId: string): Promise<void> {
+    try {
+        const { error } = await supabase
+            .from('user_notifications')
+            .update({ is_read: true, read_at: new Date().toISOString() })
+            .eq('user_id', userId)
+            .eq('is_read', false);
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') {
+            console.warn('Tüm bildirimler okundu işaretlenemedi:', error.message);
+        }
+    } catch (e) {
+        console.warn('markAllServerNotificationsAsRead hatası:', e);
+    }
+}
+
+export async function clearServerNotifications(userId: string): Promise<void> {
+    try {
+        const { error } = await supabase
+            .from('user_notifications')
+            .delete()
+            .eq('user_id', userId);
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') {
+            console.warn('Sunucu bildirimleri temizlenemedi:', error.message);
+        }
+    } catch (e) {
+        console.warn('clearServerNotifications hatası:', e);
+    }
+}

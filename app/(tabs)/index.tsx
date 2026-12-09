@@ -16,7 +16,7 @@ import { useSubscriptionStore } from '../../src/store/useSubscriptionStore';
 import { useStreakStore } from '../../src/store/useStreakStore';
 import { useAuth } from '../../src/hooks/useAuth';
 import { usePremiumAccess } from '../../src/hooks/usePremiumAccess';
-import { useNotificationStore, NotificationType } from '../../src/store/useNotificationStore';
+import { useNotificationStore, NotificationType, formatNotificationTime } from '../../src/store/useNotificationStore';
 import { useThemeMode } from '../../src/hooks/useThemeMode';
 import { adService } from '../../src/services/adService';
 import { purchaseService } from '../../src/services/purchaseService';
@@ -55,7 +55,7 @@ export default function Home() {
     }, []);
 
     // Store Bağlantısı
-    const { notifications, addNotification, markAsRead, markAllAsRead } = useNotificationStore();
+    const { notifications, isSyncing: isSyncingNotifications, syncFromServer, markAsRead, markAllAsRead } = useNotificationStore();
     const unreadCount = notifications.filter(n => !n.isRead).length;
 
     // Günlük Seri (Streak) Bağlantısı
@@ -319,7 +319,12 @@ export default function Home() {
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                        onPress={() => setShowNotifications(true)}
+                        onPress={() => {
+                            setShowNotifications(true);
+                            if (user?.id) {
+                                syncFromServer(user.id);
+                            }
+                        }}
                         className="w-11 h-11 bg-white dark:bg-slate-900 rounded-full items-center justify-center border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none active:opacity-70"
                     >
                         <Bell size={20} color={isDarkMode ? "#94a3b8" : "#64748b"} />
@@ -683,7 +688,7 @@ export default function Home() {
                             <View className="flex-row gap-3">
                                 {unreadCount > 0 && (
                                     <TouchableOpacity
-                                        onPress={() => markAllAsRead()}
+                                        onPress={() => markAllAsRead(user?.id)}
                                         className="bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-xl border border-slate-100 dark:border-slate-700 items-center justify-center flex-row"
                                     >
                                         <CheckCircle2 size={16} color={isDarkMode ? "#94a3b8" : "#64748b"} className="mr-1" />
@@ -700,7 +705,19 @@ export default function Home() {
                         </View>
 
                         {/* Bildirim Listesi */}
-                        <ScrollView className="flex-1 px-6 pt-4" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+                        <ScrollView
+                            className="flex-1 px-6 pt-4"
+                            showsVerticalScrollIndicator={false}
+                            contentContainerStyle={{ paddingBottom: 40 }}
+                            refreshControl={
+                                user?.id ? (
+                                    <RefreshControl
+                                        refreshing={isSyncingNotifications}
+                                        onRefresh={() => syncFromServer(user.id)}
+                                    />
+                                ) : undefined
+                            }
+                        >
                             {notifications.length === 0 ? (
                                 <View className="items-center justify-center mt-20">
                                     <Bell size={48} color={isDarkMode ? "#1e293b" : "#cbd5e1"} />
@@ -710,6 +727,9 @@ export default function Home() {
                                 notifications.map((notif, i) => {
                                     const ui = getNotificationUI(notif.type);
                                     const IconComponent = ui.icon;
+                                    const targetRoute = typeof notif.data?.route === 'string' && notif.data.route.startsWith('/')
+                                        ? notif.data.route
+                                        : null;
 
                                     return (
                                         <TouchableOpacity
@@ -717,9 +737,9 @@ export default function Home() {
                                             activeOpacity={0.7}
                                             onPress={() => {
                                                 markAsRead(notif.id);
-                                                if (notif.data?.route) {
+                                                if (targetRoute) {
                                                     setShowNotifications(false);
-                                                    router.push(notif.data.route as any);
+                                                    router.push(targetRoute as any);
                                                 }
                                             }}
                                             className={`mb-3 p-4 rounded-[24px] border flex-row items-start ${notif.isRead
@@ -739,7 +759,24 @@ export default function Home() {
                                                     {!notif.isRead && <View className="w-2 h-2 bg-blue-600 rounded-full mt-1.5" />}
                                                 </View>
                                                 <Text className="text-slate-500 dark:text-slate-400 text-[13px] leading-5 mb-2">{notif.message}</Text>
-                                                <Text className="text-slate-400 dark:text-slate-500 text-[10px] font-bold uppercase tracking-widest">{notif.time}</Text>
+                                                <View className="flex-row justify-between items-center">
+                                                    <View className="flex-row items-center gap-2">
+                                                        <Text className="text-slate-400 dark:text-slate-500 text-[10px] font-bold uppercase tracking-widest">
+                                                            {formatNotificationTime(notif.createdAt, notif.time)}
+                                                        </Text>
+                                                        {notif.source === 'server' && (
+                                                            <View className="bg-violet-100 dark:bg-violet-900/30 px-2 py-0.5 rounded-full">
+                                                                <Text className="text-violet-600 dark:text-violet-300 text-[9px] font-bold uppercase">Duyuru</Text>
+                                                            </View>
+                                                        )}
+                                                    </View>
+                                                    {targetRoute && (
+                                                        <View className="flex-row items-center">
+                                                            <Text className="text-blue-600 dark:text-blue-400 text-[11px] font-bold mr-0.5">İncele</Text>
+                                                            <ChevronRight size={13} color={isDarkMode ? "#60a5fa" : "#2563eb"} />
+                                                        </View>
+                                                    )}
+                                                </View>
                                             </View>
                                         </TouchableOpacity>
                                     );
